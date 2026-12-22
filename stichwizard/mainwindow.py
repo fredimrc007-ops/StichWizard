@@ -5201,20 +5201,30 @@ class MainWindow(QMainWindow):
                 self, APP, f"»{name}.{fmt}« gibt es dort schon. Ersetzen?",
                 QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
             return None
+        there = [n for n in dlg.extra_names() if os.path.exists(os.path.join(folder, n))]
+        if there and not choose and QMessageBox.question(
+                self, APP, "Diese weiteren Dateien gibt es dort schon:\n" + "\n".join(there[:10]) +
+                ("\n…" if len(there) > 10 else "") + "\nErsetzen?",
+                QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
+            return None
         try:
             with self._progress("Wird gesendet …"):
                 path = machinesend.send(self.doc, folder, name, fmt,
                                         self.prefs.get("optimize_export"),
-                                        self.export_worksheet if dlg.sheet.isChecked() else None)
+                                        self.export_worksheet if dlg.sheet.isChecked() else None,
+                                        dlg.extra_files, dlg.short.isChecked())
         except Exception as e:
             QMessageBox.critical(self, APP, f"Senden fehlgeschlagen:\n{e}")
             return None
         msg = f"Gesendet: {path}"
+        if dlg.extra_files:
+            msg += f" + {len(dlg.extra_files)} weitere Datei(en)"
         if removable and dlg.eject.isChecked() and dlg.eject.isVisible():
             done, text = machinesend.eject(folder)
             msg += " · " + text
         elif removable:
-            msg += " · Stick vor dem Abziehen auswerfen."
+            msg += " · Karte vor dem Entnehmen auswerfen." if dlg.is_card() else \
+                " · Stick vor dem Abziehen auswerfen."
         self.lbl_tip.setText(msg)
         self.statusBar().showMessage(msg, 10000)
         return path

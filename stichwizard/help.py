@@ -347,7 +347,9 @@ Ecken und Rundungen.</li>
 <ul>
 <li><i>Export › An Maschine senden</i>: USB-Stick einstecken, Ziel wählen, »Senden« – die Datei
 kommt im Format der eingestellten Maschine auf den Stick. Weitere Ordner (z. B. Netzwerkordner
-der Maschine) lassen sich hinzufügen und werden gemerkt.</li>
+der Maschine) lassen sich hinzufügen und werden gemerkt. Speicherkarten im Kartenleser (z. B.
+CompactFlash für ältere Brother-Maschinen) erscheinen genauso als Ziel. Mit <i>Weitere
+Stickdateien …</i> kommen fertige Dateien aus der Sammlung gleich mit auf Stick oder Karte.</li>
 <li><i>Export › Simulationsvideo</i>: MP4-Video, wie das Design entsteht – zum Zeigen oder
 Teilen (benötigt ffmpeg).</li>
 </ul>

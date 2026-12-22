@@ -108,6 +108,63 @@ def choose2(dlg):
 path2 = w.send_to_machine(choose2)
 check(f"Gemerkter Ordner, anderes Format, kurzer Name ({os.path.basename(path2)})",
       os.path.basename(path2) == "DESIGN.jef" and os.path.exists(path2))
+# Kartenleser: sdc = CF-Schacht mit Karte, sdd = leerer SD-Schacht desselben Lesers
+for disk, size in (("sdc", "3915776"), ("sdd", "0")):
+    real = os.path.join(fake, "devices", "usb1/1-3", disk)
+    os.makedirs(os.path.join(real, disk + "1"))
+    os.makedirs(os.path.join(real, "device"))
+    open(os.path.join(real, "removable"), "w").write("1\n")
+    open(os.path.join(real, "size"), "w").write(size + "\n")
+    open(os.path.join(real, "device", "vendor"), "w").write("Generic \n")
+    open(os.path.join(real, "device", "model"), "w").write("CF Card Reader  \n")
+    open(os.path.join(real, disk + "1", "partition"), "w").write("1\n")
+    os.symlink(real, os.path.join(fake, "block", disk))
+    os.symlink(os.path.join(real, disk + "1"), os.path.join(fake, "class", "block", disk + "1"))
+os.makedirs(os.path.join(fake, "devices", "usb1/1-2", "sdb", "device"))
+open(os.path.join(fake, "devices", "usb1/1-2", "sdb", "device", "model"), "w").write("DataTraveler\n")
+check("CF-Kartenleser erkannt (Partition und Platte)",
+      machinesend.is_card_reader("/dev/sdc1", fake) and machinesend.is_card_reader("sdc", fake)
+      and machinesend.disk_model("/dev/sdc1", fake) == "Generic CF Card Reader")
+check("USB-Stick und interne Platte sind keine Kartenleser",
+      not machinesend.is_card_reader("/dev/sdb1", fake) and
+      not machinesend.is_card_reader("/dev/sda1", fake))
+slots = machinesend.card_reader_slots(fake)
+check(f"Schächte mit/ohne Karte ({slots})", slots == [("sdc", "Generic CF Card Reader", True),
+                                                       ("sdd", "Generic CF Card Reader", False)])
+# Weitere Stickdateien mitkopieren (Name maschinenfreundlich, Endung bleibt)
+samml = os.path.join(OUT, "sammlung")
+os.makedirs(samml)
+src = os.path.join(samml, "Blume groß.PES")
+import shutil as _sh
+_sh.copyfile(path, src)
+def choose3(dlg):
+    i = next(i for i in range(dlg.list.count()) if dlg.list.item(i).data(0x0100)[0] == usb)
+    dlg.list.setCurrentRow(i)
+    dlg.set_files([src, os.path.join(samml, "fehlt.pes")])
+    dlg.short.setChecked(True)
+    return dlg.more_lbl.text() == "BLUME_GR.pes"
+check("Weitere Stickdateien werden mitkopiert",
+      w.send_to_machine(choose3) is not None and
+      open(os.path.join(usb, "BLUME_GR.pes"), "rb").read() == open(src, "rb").read())
+check("Gleiche Kurznamen überschreiben sich nicht", machinesend.extra_targets(
+      ["a/Blume groß.pes", "b/Blume grün.pes", "c/Design.pes"], True, ("design.pes",)) ==
+      ["BLUME_GR.pes", "BLUME__2.pes", "DESIGN_2.pes"])
+# Hinweise im Fenster: Karte steckt, ist aber nicht eingehängt / Leser leer
+dlg = machinesend.SendDialog(w, w.machine(), "Test", [])
+dlg.cards = [("sdc", "Generic CF Card Reader", True)]; dlg._update()
+check("Hinweis: Karte nicht eingehängt", "nicht eingehängt" in dlg.hint.text())
+dlg.cards = [("sdd", "Generic CF Card Reader", False)]; dlg._update()
+check("Hinweis: Kartenleser ohne Karte", "keine Karte eingelegt" in dlg.hint.text())
+dlg.cards = []
+dlg._add(usb, "Speicherkarte:  BROTHER", True, True)
+dlg.list.setCurrentRow(dlg.list.count() - 1)
+dlg.fmt.setCurrentIndex(dlg.fmt.findData("pes"))
+dlg.set_files([src]); dlg.show(); QTest.qWait(100)
+check("Karte + PES: Tipp zum kurzen Namen", "Brother" in dlg.hint.text())
+dlg.grab().save(os.path.join(OUT, "karte.png"))
+dlg.short.setChecked(True)
+check("Tipp verschwindet mit kurzem Namen", "Brother" not in dlg.hint.text())
+dlg.close()
 check("Abbrechen sendet nichts", w.send_to_machine(lambda dlg: False) is None)
 QTest.qWait(50)      # Qt meldet nach dem ersten Bild im PDF einmal »LanguageChange«
 dlg = machinesend.SendDialog(w, w.machine(), "Test", [])
