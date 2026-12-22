@@ -29,26 +29,30 @@ FABRIC = "standard"     # Stoffart des aktuellen Designs (FABRIC_PROFILES)
 # Berechnen an, ohne die eingestellten Werte der Objekte zu ändern.
 #   density: Faktor auf den Reihen-/Stichabstand (< 1 = dichter), pull: + mm Zugausgleich,
 #   ul_layers / satin_ul: Unterlage mindestens so stark, ul_spacing: Faktor Unterlagenabstand,
-#   len: + mm Stichlänge der Füllung
+#   len: + mm Stichlänge der Füllung, ul_max: höchstens so viele Unterlagen-Lagen (Leder).
+#   satin_ul ist eine nach Breite abgestufte Säulen-Unterlage (satin.underlay_flags):
+#   "stretch" (dehnbar/Kappe), "loft" (Flor: Frottee, Fleece), "light" (Leder: wenig Löcher).
+#   Der Zugausgleich gilt auch für Satinränder, Satinlinien und Stickschriften.
 FABRIC_PROFILES = {
     "standard": dict(name="Webware / Baumwolle (Standard)", density=1.0, pull=0.0,
                      hint="Fester, nicht dehnbarer Stoff – die eingestellten Werte gelten so."),
     "jersey": dict(name="T-Shirt / Jersey (dehnbar)", density=1.05, pull=0.15, ul_layers=2,
-                   satin_ul="contour_zigzag", hint="Mehr Unterlage und Zugausgleich gegen Verzug. "
+                   satin_ul="stretch", hint="Mehr Unterlage und Zugausgleich gegen Verzug. "
                    "Mit Cut-away-Vlies (Schneidvlies) sticken."),
     "pique": dict(name="Polo / Piqué", density=1.0, pull=0.15, ul_layers=2,
-                  satin_ul="contour_zigzag", hint="Kräftige Unterlage gegen die Struktur; "
+                  satin_ul="stretch", hint="Kräftige Unterlage gegen die Struktur; "
                   "Cut-away-Vlies, bei feinen Details wasserlösliches Topping."),
     "towel": dict(name="Frottee / Handtuch", density=0.9, pull=0.2, ul_layers=2,
-                  satin_ul="all", ul_spacing=0.8, hint="Dichter, damit die Schlingen nicht "
+                  satin_ul="loft", ul_spacing=0.8, hint="Dichter, damit die Schlingen nicht "
                   "durchschauen. Wasserlösliches Topping oder Knockdown-Stich verwenden."),
-    "fleece": dict(name="Fleece / Plüsch", density=0.92, pull=0.2, ul_layers=2, satin_ul="all",
+    "fleece": dict(name="Fleece / Plüsch", density=0.92, pull=0.2, ul_layers=2, satin_ul="loft",
                    hint="Wie Frottee: dichter und mit Topping, damit der Flor nicht durchdrückt."),
     "denim": dict(name="Jeans / Canvas (fest)", density=1.08, pull=-0.05, hint="Fester Stoff – "
                   "etwas lockerer sticken, sonst wird die Stickerei bretthart."),
-    "cap": dict(name="Kappe / Cap", density=1.0, pull=0.2, ul_layers=2, satin_ul="contour_zigzag",
+    "cap": dict(name="Kappe / Cap", density=1.0, pull=0.2, ul_layers=2, satin_ul="stretch",
                 hint="Mehr Zugausgleich; von der Mitte nach außen und von unten nach oben sticken."),
     "leather": dict(name="Leder / Kunstleder", density=1.25, pull=0.0, ul_spacing=1.6, len=0.5,
+                    ul_max=1, satin_ul="light",
                     hint="Wenige, längere Stiche – jeder Einstich ist ein Loch. Wenig Unterlage, "
                          "keine Mini-Details, Nadel für Leder."),
     "silk": dict(name="Seide / feiner Stoff", density=1.15, pull=-0.05, hint="Leichter sticken, "
@@ -56,20 +60,38 @@ FABRIC_PROFILES = {
 }
 
 
+def fabric_profile(name=None):
+    """Profil der Stoffart (Standard, wenn unbekannt)."""
+    return FABRIC_PROFILES.get(name or FABRIC, FABRIC_PROFILES["standard"])
+
+
+def fabric_spacing(spacing, profile):
+    """Reihen-/Stichabstand für die Stoffart. Verdichtet nie unter 0,3 mm: engere Satinstiche
+    verlieren ihre Randstiche (Mindeststichlänge) und bekommen zackige Kanten. Werte, die schon
+    dichter eingestellt sind, bleiben, wie sie sind."""
+    k = profile.get("density", 1.0)
+    return spacing * k if k >= 1.0 else max(spacing * k, min(spacing, 0.3))
+
+
 def fabric_adjust(fill, border, name=None):
     """Füll- und Randwerte für die Stoffart anpassen (Kopien)."""
-    p = FABRIC_PROFILES.get(name or FABRIC, FABRIC_PROFILES["standard"])
+    p = fabric_profile(name)
     f, b = dict(fill), dict(border)
     if p is FABRIC_PROFILES["standard"]:
         return f, b
-    k = p.get("density", 1.0)
-    f["density"] = fill.get("density", 0.4) * k
-    b["density"] = border.get("density", 0.4) * k
+    f["density"] = fabric_spacing(fill.get("density", 0.4), p)
+    b["density"] = fabric_spacing(border.get("density", 0.4), p)
     f["pull"] = max(0.0, fill.get("pull", 0.15) + p.get("pull", 0.0))
+    # Satinrand/Satinlinie: dehnbare Stoffe ziehen die Säule genauso schmaler wie eine Fläche
+    b["pull"] = max(0.0, border.get("pull", 0.0) + p.get("pull", 0.0))
     if p.get("ul_layers", 1) > int(fill.get("ul_layers", 1)):
         f["ul_layers"] = p["ul_layers"]
-    if p.get("satin_ul") and fill.get("satin_ul", "auto") == "auto":
-        f["satin_ul"] = p["satin_ul"]
+    if p.get("ul_max") and int(f.get("ul_layers", 1)) > p["ul_max"]:
+        f["ul_layers"] = p["ul_max"]
+    if p.get("satin_ul"):
+        if fill.get("satin_ul", "auto") == "auto":
+            f["satin_ul"] = p["satin_ul"]
+        b["ul_mode"] = p["satin_ul"]
     f["ul_spacing"] = fill.get("ul_spacing", 2.2) * p.get("ul_spacing", 1.0)
     f["stitch_len"] = fill.get("stitch_len", 3.5) + p.get("len", 0.0)
     return f, b
@@ -395,19 +417,21 @@ def satin_spacing(style, width):
     return sp * f
 
 
-def satin_line(coords, width=3.0, density=0.4, closed=False, underlay=True, corners=True):
+def satin_line(coords, width=3.0, density=0.4, closed=False, underlay=True, corners=True,
+               pull=0.0, ul_mode="auto"):
     """Satinstich (Zickzack) entlang einer Mittellinie. corners: spitze Ecken mit Gehrung und
-    verkürzten Innenstichen (satin.satin_corner_line) statt Garnhäufung."""
+    verkürzten Innenstichen (satin.satin_corner_line) statt Garnhäufung.
+    pull: Zugausgleich je Seite (mm), ul_mode: Unterlage nach Breite (satin.underlay_flags)."""
     if corners and width >= 1.2:
         from .satin import satin_corner_line
-        pts = satin_corner_line(coords, width, density, closed, underlay)
+        pts = satin_corner_line(coords, width, density, closed, underlay, pull, ul_mode)
         if pts is not None and len(pts) > 1:
             return pts
     center = resample(coords, density, closed)
     if len(center) < 2:
         return center
     nrm = _normals(center, closed)
-    h = width / 2.0
+    h = (width + max(0.0, pull)) / 2.0      # Zugausgleich wie bei Satinsäulen: gesamt
     zig = []
     for i, (p, n) in enumerate(zip(center, nrm)):
         left = (p[0] + n[0] * h, p[1] + n[1] * h)
@@ -1022,17 +1046,69 @@ def pull_expand(geom, pull, angle):
     return affinity.rotate(shapely.union_all(parts), angle, origin=(0, 0))
 
 
+def part_angle(poly, default=45.0, ratio=1.4):
+    """Stichwinkel entlang der Längsachse eines Teils – wie ein Digitalisierer Blütenblätter,
+    Blätter oder Balken jeweils in ihrer Richtung füllt. Längsachse = Hauptträgheitsachse der
+    Fläche (exakt für symmetrische Formen, unabhängig von der Punktdichte des Umrisses).
+    Fast runde/quadratische Teile (Seitenverhältnis < ratio) behalten den Standardwinkel."""
+    import numpy as np
+    from shapely.geometry.polygon import orient
+    poly = orient(poly, 1.0)       # außen gegen den Uhrzeigersinn: Löcher zählen negativ
+    A = cx = cy = 0.0
+    sxx = syy = sxy = 0.0
+    for ring in (poly.exterior, *poly.interiors):
+        c = np.asarray(ring.coords)[:, :2]
+        x0, y0, x1, y1 = c[:-1, 0], c[:-1, 1], c[1:, 0], c[1:, 1]
+        cr = x0 * y1 - x1 * y0
+        A += cr.sum() / 2
+        cx += ((x0 + x1) * cr).sum() / 6
+        cy += ((y0 + y1) * cr).sum() / 6
+        sxx += ((y0 * y0 + y0 * y1 + y1 * y1) * cr).sum() / 12
+        syy += ((x0 * x0 + x0 * x1 + x1 * x1) * cr).sum() / 12
+        sxy += ((x0 * y1 + 2 * x0 * y0 + 2 * x1 * y1 + x1 * y0) * cr).sum() / 24
+    if abs(A) < 1e-9:
+        return default
+    cx, cy = cx / A, cy / A
+    # zentrale Momente: Streuung in x (ixx) und y (iyy), Kopplung ixy
+    ixx = syy / A - cx * cx
+    iyy = sxx / A - cy * cy
+    ixy = sxy / A - cx * cy
+    tr, det = ixx + iyy, ixx * iyy - ixy * ixy
+    disc = math.sqrt(max(0.0, tr * tr / 4 - det))
+    l1, l2 = tr / 2 + disc, tr / 2 - disc
+    if l2 <= 1e-12 or l1 < ratio * ratio * l2:
+        return default
+    a = math.degrees(0.5 * math.atan2(2 * ixy, ixx - iyy)) % 180.0
+    return round(a, 1)
+
+
 def _auto_fill(geom, fill, kind, angle, spacing, length, size, pull, keep=None, underlay=None):
     """Dichte Reihenfüllung Insel für Insel: Unterlage, dann Deckstich, dann die nächste Insel.
     Innerhalb einer Insel wird über Verbindungsstiche statt mit Sprüngen weitergestickt.
     fill["underlay_first"]: erst die Unterlage *aller* Teile, dann der Deckstich – stabilisiert
     große bzw. mehrteilige Flächen besser, kostet aber mehr Sprünge."""
     out = []
+    angles, bases = {}, {}
     if kind == "guided":        # Reihen folgen der Führungslinie: keine feste Stichrichtung
         top = geom.buffer(pull, join_style=2) if pull else geom
+        islands = [p for p in polygons_of(top) if p.area > 0.02]
+    elif fill.get("angle_auto") and keep is None:   # nicht bei Verlauf/Tartan (Farbbänder)
+        # Stichwinkel je Teil entlang seiner Längsachse; Zugausgleich in der Richtung des Teils
+        islands = []
+        for part in polygons_of(geom):
+            if part.area <= 0.02:
+                continue
+            a = part_angle(part, angle)
+            for isl in polygons_of(pull_expand(part, pull, a)):
+                if isl.area > 0.02:
+                    islands.append(isl)
+                    angles[id(isl)], bases[id(isl)] = a, part
     else:
         top = pull_expand(geom, pull, angle)
-    islands = [p for p in polygons_of(top) if p.area > 0.02]
+        islands = [p for p in polygons_of(top) if p.area > 0.02]
+    ang = lambda isl: angles.get(id(isl), angle)
+    base = lambda isl: bases[id(isl)] if id(isl) in bases else \
+        geom.intersection(isl) if pull else isl
     if kind == "satin":
         args = dict(length=7.0, offsets=[0, 0.33, 0.67])
     elif kind == "wave":
@@ -1059,7 +1135,7 @@ def _auto_fill(geom, fill, kind, angle, spacing, length, size, pull, keep=None, 
         while rest:
             isl = _nearest_first(rest, pos, lambda p: p)[0]
             rest.remove(isl)
-            runs, _ = _underlay_runs(isl, geom.intersection(isl) if pull else isl, angle, pos, fill)
+            runs, _ = _underlay_runs(isl, base(isl), ang(isl), pos, fill)
             for run in runs:
                 connect(out, run)
             if out:
@@ -1075,17 +1151,18 @@ def _auto_fill(geom, fill, kind, angle, spacing, length, size, pull, keep=None, 
             elif fill.get("_target") is not None:
                 goal = tuple(fill["_target"][:2])
         runs = []
+        a = ang(isl)
         if underlay and not first:
-            runs, pos = _underlay_runs(isl, geom.intersection(isl) if pull else isl, angle, pos, fill)
-        top = fill_stitches(isl, angle, spacing, start=pos, keep=keep, end=goal, **args)
+            runs, pos = _underlay_runs(isl, base(isl), a, pos, fill)
+        top = fill_stitches(isl, a, spacing, start=pos, keep=keep, end=goal, **args)
         if runs and goal is not None and kind != "guided" and top and \
                 dist(top[-1][-1], goal) > DIRECT_TRAVEL:
             # Deckstich soll am Ausstieg enden: verdeckt (unter dem noch kommenden Deckstich)
             # zur gegenüberliegenden Seite laufen und von dort zum Ausstieg hin sticken –
             # nur, wenn er dann wirklich näher am Ausstieg endet
-            hop = _cover_start(isl, pos, goal, angle)
+            hop = _cover_start(isl, pos, goal, a)
             if hop:
-                alt = fill_stitches(isl, angle, spacing, start=hop[-1], keep=keep, end=goal, **args)
+                alt = fill_stitches(isl, a, spacing, start=hop[-1], keep=keep, end=goal, **args)
                 if alt and dist(alt[-1][-1], goal) < dist(top[-1][-1], goal) - 1.0:
                     runs.append(hop)
                     top = alt
@@ -1773,7 +1850,8 @@ def line_stitches(coords, style, closed=False):
         return motif_line(coords, style, closed)
     if kind == "satin":
         return satin_line(coords, style.get("width", 3.0), satin_spacing(style, style.get("width", 3.0)),
-                          closed, style.get("underlay", True), style.get("corner", "mitre") != "none")
+                          closed, style.get("underlay", True), style.get("corner", "mitre") != "none",
+                          style.get("pull", 0.0), style.get("ul_mode", "auto"))
     if kind == "zigzag":
         return zigzag_line(coords, style.get("width", 2.0), style.get("stitch_len", 1.5), closed)
     if kind == "estitch":

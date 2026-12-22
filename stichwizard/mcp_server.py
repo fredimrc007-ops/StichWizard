@@ -34,7 +34,7 @@ FILL_DOC = ("Weitere Füllangaben, alle Punkte in mm wie x/y: guide [[x, y], …
             "der geführten Füllung (setzt fill type guided; null entfernt sie) oder guide_line = id "
             "einer Linie, die als Führungslinie übernommen wird (die Linie verschwindet); start / "
             "end [x, y] = Start-/Endpunkt des Stickwegs (Flächen, Schriftzüge in Computerschrift, "
-            "Satinsäulen; null = automatisch); underlay, underlay_first, stitch_len, pull, color2. "
+            "Satinsäulen; null = automatisch); underlay, underlay_first, angle_auto (Stichwinkel je Teil entlang seiner Längsachse), stitch_len, pull, color2. "
             "Nur Satinsäulen: satin_type satin|zigzag|estitch, short_inset (0–50 %, kurze Stiche "
             "in engen Kurven, 0 = aus), short_dist (mm), split_len (2–15 mm, längere Stiche "
             "werden geteilt), split_random (Teilungspunkte zufällig versetzen), satin_ul "
