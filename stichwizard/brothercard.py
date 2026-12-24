@@ -70,7 +70,8 @@ class UsbFs:
         buf = ctypes.create_string_buffer(bytes(data), len(data))
         arg = struct.pack("@BBHHHIP", kind, request, value, index, len(data), timeout,
                           ctypes.addressof(buf))
-        return buf.raw[:self._ioctl(self._code(3, 0, len(arg)), arg)]
+        n = self._ioctl(self._code(3, 0, len(arg)), arg)    # erst holen, dann den Puffer lesen
+        return buf.raw[:n]
 
     def bulk_in(self, length, timeout):
         """Gelesene Bytes; leer, wenn die Box nichts (mehr) schickt."""
@@ -78,11 +79,12 @@ class UsbFs:
         buf = ctypes.create_string_buffer(length)
         arg = struct.pack("@IIIP", EP_IN, length, timeout, ctypes.addressof(buf))
         try:
-            return buf.raw[:self._ioctl(self._code(3, 2, len(arg)), arg)]
+            n = self._ioctl(self._code(3, 2, len(arg)), arg)
         except OSError as e:
             if e.errno == errno.ETIMEDOUT:
                 return b""
             raise
+        return buf.raw[:n]
 
     def clear_in(self):
         self._ioctl(self._code(2, 21, 4), struct.pack("I", EP_IN))      # CLEAR_HALT

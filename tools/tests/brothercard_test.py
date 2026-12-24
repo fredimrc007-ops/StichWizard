@@ -81,5 +81,25 @@ check("usbfs-Codes wie in linux/usbdevice_fs.h (64 Bit)",
        bc.UsbFs._code(2, 16, 4), bc.UsbFs._code(2, 21, 4)) ==
       (0xC0185500, 0xC0185502, 0x8004550F, 0x80045510, 0x80045515) and
       struct.calcsize("@BBHHHIP") == 24 and struct.calcsize("@IIIP") == 24)
+
+
+class FakeKernel(bc.UsbFs):
+    """Schreibt die Antwort wie der Kernel erst beim ioctl in den Puffer."""
+
+    def __init__(self):
+        pass
+
+    def _ioctl(self, code, arg):
+        import ctypes
+        bulk = code & 0xFF == 2
+        length, ptr = struct.unpack("@IIIP" if bulk else "@BBHHHIP", arg)[1 if bulk else 4::2]
+        ctypes.memmove(ptr, b"\x04\x23", 2)
+        return 2
+
+
+usb = FakeKernel()
+check("Antwort der Box kommt aus dem Puffer an (Abfrage und Daten)",
+      usb.control(0xC0, bc.VERSION, 0, 0, bytes(2), 1) == b"\x04\x23" and
+      usb.bulk_in(64, 1) == b"\x04\x23")
 print(f"\n{sum(ok)}/{len(ok)} bestanden")
 sys.exit(0 if all(ok) else 1)
