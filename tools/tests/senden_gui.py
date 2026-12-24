@@ -129,6 +129,8 @@ check("USB-Stick und interne Platte sind keine Kartenleser",
       not machinesend.is_card_reader("/dev/sdb1", fake) and
       not machinesend.is_card_reader("/dev/sda1", fake))
 slots = machinesend.card_reader_slots(fake)
+check("Leser mit Genesys-Chip erkannt",
+      bool(machinesend._CARD_WORDS.search("Generic MassStorageClass")))
 check(f"Schächte mit/ohne Karte ({slots})", slots == [("sdc", "Generic CF Card Reader", True),
                                                        ("sdd", "Generic CF Card Reader", False)])
 # Weitere Stickdateien mitkopieren (Name maschinenfreundlich, Endung bleibt)

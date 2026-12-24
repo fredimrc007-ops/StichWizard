@@ -45,9 +45,10 @@ def is_removable(dev, sys_root="/sys"):
     return "/usb" in real or disk.startswith("mmcblk")
 
 
-# Kartenleser melden sich mit Namen wie »CF Card Reader«, »Compact Flash«, »SD/MMC«, »Multi-Card«
-_CARD_WORDS = re.compile(r"card|reader|compact|\bcf\b|sd/?mmc|\bmmc\b|multi|\bxd\b|\bms\b",
-                         re.I)
+# Kartenleser melden sich mit Namen wie »CF Card Reader«, »Compact Flash«, »SD/MMC«, »Multi-Card«;
+# Leser mit Genesys-Chip heißen »Generic MassStorageClass«
+_CARD_WORDS = re.compile(r"card|reader|compact|\bcf\b|sd/?mmc|\bmmc\b|multi|\bxd\b|\bms\b|"
+                         r"MassStorageClass", re.I)
 
 
 def _disk_name(dev, sys_root="/sys"):
