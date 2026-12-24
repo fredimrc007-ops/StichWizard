@@ -101,15 +101,25 @@ class UsbFs:
         os.close(self.fd)
 
 
-def challenge(h):
+# Freigabe: Jede Box hat 4 eigene Schlüsselbytes. Auf IDENT (wValue, wIndex) addiert die Box sie,
+# bei wValue = wIndex = 0 antwortet sie also mit den Schlüsselbytes selbst. Auf eine falsche
+# Antwort bei CHALLENGE hin schaltet sie ab, bis sie neu angesteckt wird.
+def ident_reply(key, value, index):
+    """Was die Box auf IDENT antworten muss."""
+    return bytes((a + k) & 0xFF for a, k in
+                 zip((value >> 8, index >> 8, index & 0xFF, value & 0xFF), key))
+
+
+def challenge(h, key):
     """Antwort (wValue, wIndex) auf die 4 Zufallsbytes der Box."""
-    return (((h[3] + 0x84) & 0xFF) << 8 | (h[1] + 0x3D) & 0xFF,
-            ((h[0] + 0x3B) & 0xFF) << 8 | (h[2] + 0x41) & 0xFF)
+    return (((h[3] + key[1]) & 0xFF) << 8 | (h[1] + key[0]) & 0xFF,
+            ((h[0] + key[3]) & 0xFF) << 8 | (h[2] + key[2]) & 0xFF)
 
 
 class CardBox:
     def __init__(self, usb):
         self.usb = usb
+        self.key = b""
 
     def ask(self, request, length, value=0, index=0):
         if request not in SAFE_IN:
@@ -140,14 +150,23 @@ class CardBox:
                 raise
         return version
 
+    def fetch_key(self):
+        """Schlüsselbytes der Box holen und mit einer zweiten Abfrage prüfen."""
+        key = self.ask(IDENT, 4)
+        test = (0x1234, 0xABCD)
+        if len(key) != 4 or self.ask(IDENT, 4, *test) != ident_reply(key, *test):
+            raise CardError("Diese Kartenbox verwendet eine unbekannte Freigabe.")
+        return key
+
     def read(self, offset, length):
-        self.ask(IDENT, 4)
+        if not self.key:
+            self.key = self.fetch_key()
         self.ask(STATE, 1)
         self.ask(VERSION, 2)
         h = self.ask(HASH, 4)
         if len(h) != 4:
             raise CardError("Die Kartenbox antwortet unvollständig.")
-        self.ask(CHALLENGE, 1, *challenge(h))
+        self.ask(CHALLENGE, 1, *challenge(h, self.key))
         self.usb.clear_in()
         self.tell(READ, offset, length)
         out, empty = b"", 0

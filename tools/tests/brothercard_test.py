@@ -20,6 +20,7 @@ class FakeBox:
 
     def __init__(self, card, empty=False, limit=None, stall=False):
         self.card, self.empty, self.limit, self.stall = card, empty, limit, stall
+        self.key, self.known = random.randbytes(4), True      # jede Box hat eigene Schlüssel
         self.queue, self.allowed, self.log, self.h = b"", False, [], b""
 
     def control(self, kind, req, value, index, data, timeout):
@@ -29,10 +30,14 @@ class FakeBox:
                 self.h = random.randbytes(4)
                 return self.h
             if req == bc.CHALLENGE:
-                self.allowed = (value, index) == bc.challenge(self.h)
+                self.allowed = (value, index) == bc.challenge(self.h, self.key)
+                if not self.allowed:
+                    raise OSError(71, "Protocol error")
                 return b"\xff"
+            if req == bc.IDENT:
+                return bc.ident_reply(self.key, value, index) if self.known else random.randbytes(4)
             return {bc.STATUS: b"\x01", bc.VERSION: b"\xff\xff" if self.empty else b"\x04\x23",
-                    bc.IDENT: b"abcd", bc.STATE: b"\xff"}[req]
+                    bc.STATE: b"\xff"}[req]
         a, n = struct.unpack("<II", data)
         if req == bc.INIT:
             self.queue = bytes(n)
@@ -53,7 +58,19 @@ class FakeBox:
 
 rnd = random.Random(1)
 card = rnd.randbytes(100000) + b"\xff" * (131072 - 100000)
-check("Antwort auf die Zufallsbytes", bc.challenge(bytes((1, 2, 3, 4))) == (0x883F, 0x3C44))
+# Werte aus einem Mitschnitt von PE-Design (Box mit den Schlüsselbytes 3d 84 41 3b)
+KEY = bytes.fromhex("3d84413b")
+check("Freigabe wie im Mitschnitt von PE-Design",
+      bc.ident_reply(KEY, 0xB7EF, 0x4880).hex() == "f4ccc12a" and
+      bc.challenge(bytes.fromhex("9b5e2903"), KEY) == (0x879B, 0xD66A))
+fake = FakeBox(b"x")
+fake.known = False
+try:
+    bc.CardBox(fake).read(0, 64)
+    check("Unbekannte Freigabe: keine falsche Antwort an die Box", False)
+except bc.CardError:
+    check("Unbekannte Freigabe: keine falsche Antwort an die Box",
+          (0xC0, bc.CHALLENGE) not in fake.log)
 fake = FakeBox(card)
 box = bc.CardBox(fake)
 box.open_card()
