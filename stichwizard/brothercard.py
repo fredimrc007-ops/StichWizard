@@ -63,7 +63,11 @@ class UsbFs:
     def _ioctl(self, code, arg):
         import fcntl
         # veränderlicher Puffer: nur dann kommt die Zahl der übertragenen Bytes zurück
-        return fcntl.ioctl(self.fd, code, bytearray(arg), True)
+        try:
+            return fcntl.ioctl(self.fd, code, bytearray(arg), True)
+        except OSError as e:
+            step = {0: f"Befehl 0x{arg[1]:02x}", 2: "Daten holen"}.get(code & 0xFF, "USB-Zugriff")
+            raise OSError(e.errno, f"{step}: {e.strerror}") from None
 
     def control(self, kind, request, value, index, data, timeout):
         import ctypes
@@ -127,9 +131,13 @@ class CardBox:
             raise CardError("In der Kartenbox steckt keine Karte.")
         self.usb.clear_in()
         self.tell(INIT, 0, 0x80)
-        for _ in range(64):                 # Kennungspakete abholen
-            if not self.usb.bulk_in(64, 600):
-                break
+        try:                                # Kennung: 4 Pakete, manche Boxen schicken weniger
+            for _ in range(4):              # und lehnen das nächste ab (EPIPE)
+                if not self.usb.bulk_in(64, 600):
+                    break
+        except OSError as e:
+            if e.errno != errno.EPIPE:
+                raise
         return version
 
     def read(self, offset, length):

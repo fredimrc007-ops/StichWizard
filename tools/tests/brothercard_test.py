@@ -18,8 +18,8 @@ def check(name, cond):
 class FakeBox:
     """Spiegelt die Karte hinter ihrem Ende; antwortet nur nach richtiger Freigabe."""
 
-    def __init__(self, card, empty=False, limit=None):
-        self.card, self.empty, self.limit = card, empty, limit
+    def __init__(self, card, empty=False, limit=None, stall=False):
+        self.card, self.empty, self.limit, self.stall = card, empty, limit, stall
         self.queue, self.allowed, self.log, self.h = b"", False, [], b""
 
     def control(self, kind, req, value, index, data, timeout):
@@ -42,6 +42,8 @@ class FakeBox:
         return data
 
     def bulk_in(self, n, timeout):
+        if self.stall and not self.queue:
+            raise OSError(32, "Broken pipe")
         out, self.queue = self.queue[:n], self.queue[n:]
         return out
 
@@ -64,6 +66,10 @@ check("512-KB-Karte", box.read_all() == big)
 box = bc.CardBox(FakeBox(card, limit=131072))
 box.open_card()
 check("Box bricht am Kartenende ab", box.read_all() == card)
+box = bc.CardBox(FakeBox(card, limit=131072, stall=True))
+box.open_card()
+check("Box lehnt Lesen ohne Daten ab (EPIPE): Karte trotzdem vollständig, auch beim zweiten Mal",
+      box.read_all() == card and box.read_all() == card)
 for name, call in (("Löschen", lambda: box.ask(0x02, 1)), ("Schreiben", lambda: box.tell(0x09, 0, 1))):
     n = len(box.usb.log)
     try:
