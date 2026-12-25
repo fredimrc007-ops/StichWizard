@@ -136,9 +136,6 @@ def _neighbours(p, q):
     r = q["len"] / p["len"]
     if not 0.5 < r < 2.0 and abs(q["len"] - p["len"]) > 2.0:
         return False
-    # auch am anderen Ende liegen Nachbarreihen beieinander
-    if _len(_sub(q["b"], p["a"])) > max(2.5, 0.3 * max(p["len"], q["len"])):
-        return False
     n = (-p["dir"][1], p["dir"][0])
     gap = abs(_dot(_sub(q["mid"], p["mid"]), n))
     if not MIN_GAP <= gap <= MAX_GAP:
@@ -150,6 +147,17 @@ def _neighbours(p, q):
     t = [_dot(_sub(x, p["a"]), p["dir"]) for x in (q["a"], q["b"])]
     lo, hi = max(0.0, min(t)), min(p["len"], max(t))
     return hi - lo > 0.4 * min(p["len"], q["len"])
+
+
+def _gap(p, q):
+    n = (-p["dir"][1], p["dir"][0])
+    return abs(_dot(_sub(q["mid"], p["mid"]), n))
+
+
+def _even(o, p, q):
+    """Gleichmäßiger Reihenabstand? (trennt Füllreihen von Verbindungs- und Unterlagestichen)"""
+    a, b = _gap(o, p), _gap(p, q)
+    return 0.5 * a - 0.1 <= b <= 2.0 * a + 0.1
 
 
 def _groups(run):
@@ -169,7 +177,7 @@ def _groups(run):
                 between = infos[j:j + skip]
                 if any(c["len"] > min(2.0, 0.5 * last["len"]) for c in between):
                     break
-                if _neighbours(last, cand):
+                if _neighbours(last, cand) and (len(cur) < 2 or _even(cur[-2], last, cand)):
                     nxt = j + skip
                     break
             if nxt is None:
@@ -208,7 +216,7 @@ def _rescale_area(run, g, sx, sy):
         pts = run[p["i0"]:p["i1"] + 1]
         rows.append(pts if k % 2 == 0 else pts[::-1])          # alle in dieselbe Richtung
     n = len(rows)
-    weights, cum, total, m = _intervals(
+    weights, cum, (w0, w1), m = _intervals(
         [_unit(_sub(rows[k][-1], rows[k][0])) for k in range(n - 1)], sx, sy, n - 1)
     # Stichlänge der Füllreihen (ohne die angeschnittenen Rand-Stiche)
     seglens, counts = [], []
@@ -226,12 +234,12 @@ def _rescale_area(run, g, sx, sy):
     U = _unit((ux[0] * sx, ux[1] * sy))           # Reihenrichtung nach dem Skalieren
     out = []
     for j in range(m + 1):
-        w = total * j / m
+        w = w0 + (w1 - w0) * j / m
         k = 0
         while k < n - 2 and cum[k + 1] < w:
             k += 1
         a = (w - cum[k]) / weights[k] if weights[k] > 1e-12 else 0.0
-        a = min(1.0, max(0.0, a))
+        a = min(2.0, max(-1.0, a))                 # an den Rändern leicht über die Reihen hinaus
         A, B = rows[k], rows[k + 1]
         cnt = max(len(A), len(B), 2)
         if cnt > 2:
@@ -249,14 +257,25 @@ def _rescale_area(run, g, sx, sy):
             pts = pts[1:]
         out.extend(pts)
     # Anfang/Ende genau wie vorher (Anschluss an Sprünge und Nachbarzüge)
-    out[0] = (run[g[0]["i0"]][0] * sx, run[g[0]["i0"]][1] * sy)
-    out[-1] = (run[g[-1]["i1"]][0] * sx, run[g[-1]["i1"]][1] * sy)
-    return out
+    start = (run[g[0]["i0"]][0] * sx, run[g[0]["i0"]][1] * sy)
+    end = (run[g[-1]["i1"]][0] * sx, run[g[-1]["i1"]][1] * sy)
+    if _len(_sub(out[0], start)) > 1e-6:
+        out.insert(0, start)
+    if _len(_sub(out[-1], end)) > 1e-6:
+        out.append(end)
+    # Übergänge zu kürzer werdenden Reihen laufen entlang der Reihe – wie Reihenstiche teilen
+    return _split_long(out, SATIN_SPLIT if satin else max(1.0, length * 1.35))
 
 
 def _intervals(dirs, sx, sy, parity):
-    """Gewichte je Abstand (wie stark wächst er senkrecht zur Reihe?), ihre Summen und die neue
-    Zahl der Abstände – mit gleicher Parität, damit der Zug auf derselben Seite endet."""
+    """Gewichte je Abstand (wie stark wächst er senkrecht zur Reihe?), ihre Summen, die neue
+    Zahl der Abstände – mit gleicher Parität, damit der Zug auf derselben Seite endet – und wie
+    weit die Fläche an Anfang/Ende über die äußeren Reihen hinaus wachsen muss.
+
+    Warum wachsen: Füllflächen bestehen oft aus mehreren Teilflächen, die Kante an Kante liegen
+    (Abstand der Randreihen = ein Reihenabstand). Blieben die Randreihen, wo sie sind, würde
+    diese Naht mitgestreckt und klaffte als Lücke. Jede Seite rückt deshalb um die halbe
+    Streckung des Reihenabstands nach außen (beim Verkleinern nach innen)."""
     det = abs(sx * sy)
     weights = []
     for u in dirs:
@@ -265,12 +284,17 @@ def _intervals(dirs, sx, sy, parity):
     cum = [0.0]
     for w in weights:
         cum.append(cum[-1] + w)
-    total = cum[-1]
-    m = max(1, round(total))
+    e0 = max(-0.45, min(1.5, (weights[0] - 1.0) / 2.0))
+    e1 = max(-0.45, min(1.5, (weights[-1] - 1.0) / 2.0))
+    span = cum[-1] + e0 + e1
+    if span < 0.5:
+        e0 = e1 = 0.0
+        span = cum[-1]
+    m = max(1, round(span))
     if (m - parity) % 2:
-        m += 1 if total >= m else -1
+        m += 1 if span >= m else -1
     m = max(1 if parity % 2 else 2, m)
-    return weights, cum, total, m
+    return weights, cum, (-e0, cum[-1] + e1), m
 
 
 def _rescale_satin(g, sx, sy):
@@ -278,32 +302,56 @@ def _rescale_satin(g, sx, sy):
     entlang der Säule neu verteilt, dann wird wieder hin und her gestickt."""
     zig = [g[0]["a"]] + [p["b"] for p in g]         # Einstich k liegt nach Reihe k-1
     n = len(zig) - 1
-    _, cum, total, m = _intervals([p["dir"] for p in g], sx, sy, n)
+    _, cum, (w0, w1), m = _intervals([p["dir"] for p in g], sx, sy, n)
 
     def at(t, side):
-        e = int(t) - ((int(t) - side) % 2)           # letzter Einstich dieser Kante vor t
-        e = max(side, min(e, n - ((n - side) % 2)))
+        first = side                                  # erster/letzter Einstich dieser Kante
+        lastk = n - ((n - side) % 2)
+        if lastk - first < 2:
+            return zig[min(max(int(round(t)), first), lastk)] if first <= n else zig[n]
+        e = int(math.floor(t)) - ((int(math.floor(t)) - side) % 2)
+        e = max(first, min(e, lastk - 2))
+        a = (t - e) / 2.0                             # über die Enden hinaus: verlängern
+        a = max(-1.0, min(2.0, a))
         f = e + 2
-        if f > n:
-            return zig[e]
-        a = min(1.0, max(0.0, (t - e) / 2.0))
         return (zig[e][0] + (zig[f][0] - zig[e][0]) * a, zig[e][1] + (zig[f][1] - zig[e][1]) * a)
 
-    pts = []
-    for i in range(m + 1):
-        w = total * i / m
+    def param(w):
+        if w <= 0:
+            return w / (cum[1] - cum[0]) if cum[1] > cum[0] else 0.0
+        if w >= cum[-1]:
+            d = cum[-1] - cum[-2]
+            return n + ((w - cum[-1]) / d if d > 1e-12 else 0.0)
         k = 0
         while k < n - 1 and cum[k + 1] < w:
             k += 1
         seg = cum[k + 1] - cum[k]
-        t = k + (min(1.0, max(0.0, (w - cum[k]) / seg)) if seg > 1e-12 else 0.0)
-        if i == m:
-            t = n
-        p = at(t, i % 2)
+        return k + ((w - cum[k]) / seg if seg > 1e-12 else 0.0)
+
+    pts = []
+    for i in range(m + 1):
+        p = at(param(w0 + (w1 - w0) * i / m), i % 2)
         pts.append((p[0] * sx, p[1] * sy))
+    start, end = (zig[0][0] * sx, zig[0][1] * sy), (zig[n][0] * sx, zig[n][1] * sy)
+    if _len(_sub(pts[0], start)) > 1e-6:
+        pts.insert(0, start)
+    if _len(_sub(pts[-1], end)) > 1e-6:
+        pts.append(end)
     out = [pts[0]]
     for j in range(1, len(pts)):
         out.extend(_split_satin(pts[j - 1], pts[j], j)[1:])
+    return out
+
+
+def _split_long(pts, limit):
+    out = pts[:1]
+    for q in pts[1:]:
+        p = out[-1]
+        L = _len(_sub(q, p))
+        if L > limit:
+            n = math.ceil(L / limit)
+            out.extend((p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n) for k in range(1, n))
+        out.append(q)
     return out
 
 

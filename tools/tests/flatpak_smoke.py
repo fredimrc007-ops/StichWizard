@@ -29,7 +29,7 @@ def check(n, c):
     print("✓" if c else "✗", n)
 
 
-check(f"Version {stichwizard.__version__}", stichwizard.__version__ == "1.34.2")
+check(f"Version {stichwizard.__version__}", stichwizard.__version__ == "1.34.3")
 cfg = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)
 check(f"Daten im Testordner ({cfg})", cfg.startswith(OUT))
 MAN = "/app/share/stichwizard/docs/StichWizard-Anleitung.pdf"

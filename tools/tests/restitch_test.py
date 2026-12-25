@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from shapely.geometry import Point  # noqa: E402
+from shapely.geometry import LineString, MultiLineString, Point, Polygon  # noqa: E402
 
 from stichwizard import jumps  # noqa: E402
 from stichwizard.engine import STITCH  # noqa: E402
@@ -44,6 +44,28 @@ def n_stitches(blocks):
 
 def lengths(sts):
     return [math.dist(a[:2], b[:2]) for a, b in zip(sts, sts[1:]) if a[2] == STITCH and b[2] == STITCH]
+
+
+def max_gap(o, scale):
+    """Größter Abstand benachbarter Stiche auf Prüflinien quer zu den Reihen (innerhalb der
+    Form, mit 1 mm Abstand zum Rand)."""
+    segs = [((a[0], a[1]), (b[0], b[1])) for _, sts in o.stitch_blocks() for a, b in zip(sts, sts[1:])
+            if a[2] == STITCH and b[2] == STITCH and math.dist(a[:2], b[:2]) > 1e-6]
+    lines = MultiLineString(segs)
+    inner = lines.buffer(1.0 * scale).buffer(-2.0 * scale)
+    worst = 0.0
+    d = (math.cos(math.radians(45)), math.sin(math.radians(45)))   # quer zu Reihen unter 135°
+    for k in range(-12, 13):
+        c = (k * 4.0 * scale, 0.0)
+        probe = LineString([(c[0] - d[0] * 200, c[1] - d[1] * 200), (c[0] + d[0] * 200, c[1] + d[1] * 200)])
+        hits = probe.intersection(lines)
+        pts = sorted(((p.x - c[0]) * d[0] + (p.y - c[1]) * d[1]) for p in getattr(hits, "geoms", [hits])
+                     if p.geom_type == "Point")
+        for a, b in zip(pts, pts[1:]):
+            mid = Point(c[0] + d[0] * (a + b) / 2, c[1] + d[1] * (a + b) / 2)
+            if inner.contains(mid):
+                worst = max(worst, b - a)
+    return worst
 
 
 def main():
@@ -102,6 +124,20 @@ def main():
     c.bake_scale()
     check(c.sx == c.sy == 1.0 and [[tuple(s) for s in b] for _, b in c.stitch_blocks()] == before,
           "Größe fest übernehmen (für Sprung-Editor): Stiche identisch")
+
+    # Füllung aus mehreren Teilflächen (Hut mit Krempe): an den Nähten darf keine Lücke klaffen
+    h = EmbObject("shape")
+    h.set_geometry(Polygon([(0, 0), (60, 0), (60, 8), (45, 10), (44, 30), (30, 36), (14, 30),
+                            (16, 10), (0, 8)]).union(Polygon([(20, 20), (26, 40), (32, 20)])))
+    h.fill.update(type="tatami", color="#00838F", angle=135.0)
+    h.border["type"] = "none"
+    jumps.to_stitches(h)
+    for scale in (1.0, 2.0):
+        h.sx = h.sy = scale
+        gap = max_gap(h, scale)
+        check(gap < 0.75, f"Hut {scale * 100:.0f} %: größte Lücke quer zu den Reihen {gap:.2f} mm")
+    h.restitch = False
+    check(max_gap(h, 2.0) > 0.75, "Gegenprobe: nur gestreckt hat Lücken")
 
     # reine Hilfsfunktion: leere und kurze Listen
     check(rescale_stitches([], 2, 2) == [], "leere Stichliste")
