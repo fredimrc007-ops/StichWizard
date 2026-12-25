@@ -36,13 +36,21 @@ def load_design(path):
 
 def thumbnail(path):
     """(QImage, info) – zwischengespeichert, solange sich die Datei nicht ändert."""
-    from .render import render_document
     cp = _cache_path(path)
     if os.path.exists(cp + ".png") and os.path.exists(cp + ".txt"):
         img = QImage(cp + ".png")
         if not img.isNull():
             return img, open(cp + ".txt", encoding="utf-8").read()
-    doc = load_design(path)
+    img, info = render_thumbnail(load_design(path))
+    img.save(cp + ".png")
+    with open(cp + ".txt", "w", encoding="utf-8") as f:
+        f.write(info)
+    return img, info
+
+
+def render_thumbnail(doc):
+    """(QImage, info) für ein Dokument."""
+    from .render import render_document
     st = doc.stats()
     full = render_document(doc, 3, margin=1, transparent=True)
     img = QImage(THUMB, THUMB, QImage.Format_ARGB32)
@@ -54,9 +62,6 @@ def thumbnail(path):
     p.end()
     info = (f"{st['width']:.0f} × {st['height']:.0f} mm · {st['stitches']:,} Stiche · "
             f"{st['colors']} Farben").replace(",", ".")
-    img.save(cp + ".png")
-    with open(cp + ".txt", "w", encoding="utf-8") as f:
-        f.write(info)
     return img, info
 
 

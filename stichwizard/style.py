@@ -65,7 +65,9 @@ QAbstractSpinBox::up-arrow { image: url(%UP%); width: 9px; height: 6px; }
 QAbstractSpinBox::down-arrow { image: url(%DOWN%); width: 9px; height: 6px; }
 QPushButton { background: #FFFFFF; border: 1px solid #D9DEE6; border-radius: 8px; padding: 6px 12px; }
 QPushButton:hover { border-color: #0FA3A3; }
-QPushButton#primary, QDialogButtonBox QPushButton:default { background: #0FA3A3; color: white; border: none; font-weight: 600; }
+QPushButton#primary, QDialogButtonBox QPushButton:default { background: #0FA3A3; color: white; border: none; }
+/* nicht bei :default – Qt misst die Breite ohne Fettschrift, der Text wäre abgeschnitten */
+QPushButton#primary { font-weight: 600; }
 QPushButton#primary:hover { background: #0C8E8E; }
 QPushButton#colorButton { text-align: left; padding: 5px 8px; }
 QCheckBox::indicator { width: 16px; height: 16px; }

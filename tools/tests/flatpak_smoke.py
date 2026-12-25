@@ -16,8 +16,9 @@ QMessageBox.information = staticmethod(lambda *a, **k: None)
 QMessageBox.warning = staticmethod(lambda *a, **k: None)
 import pyembroidery as pe
 import stichwizard
-from stichwizard import (crossstitch, encore, familytree, fileio, ith, machinesend, ornaments,
-                         printapp, quilt, spiro, stones, templates, video, wordsculpt)
+from stichwizard import (brothercard, carddialog, crossstitch, encore, familytree,
+                         fileio, ith, machinesend, ornaments, printapp, quilt, spiro, stones,
+                         templates, video, wordsculpt)
 from stichwizard.mainwindow import MainWindow
 from stichwizard.model import Document, EmbObject
 ok = []
@@ -28,7 +29,7 @@ def check(n, c):
     print("✓" if c else "✗", n)
 
 
-check(f"Version {stichwizard.__version__}", stichwizard.__version__ == "1.33.0")
+check(f"Version {stichwizard.__version__}", stichwizard.__version__ == "1.34.1")
 cfg = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)
 check(f"Daten im Testordner ({cfg})", cfg.startswith(OUT))
 MAN = "/app/share/stichwizard/docs/StichWizard-Anleitung.pdf"
@@ -95,5 +96,19 @@ sheet = os.path.join(OUT, "druck.pdf")
 w.export_print_sheet(sheet, False)
 check("Druckvorlage (PDF)", os.path.getsize(sheet) > 3000)
 check(f"USB-Erkennung läuft ({len(machinesend.removable_drives())} Sticks)", True)
+card = machinesend.card_design(w.doc)
+doc = machinesend.card_document(card, "Karte")
+check(f"Brother-Karte: Design umgewandelt und zurück ({len(card.indexes)} Farben)",
+      abs(doc.stats()["width"] - card.width / 10) < 0.2)
+dlg = carddialog.CardDialog(w, w.doc, False, w._progress, OUT)
+box = brothercard.find_device()
+check(f"Fenster »Brother-Karte« öffnet, Kartenbox: {box or 'nicht angesteckt'}",
+      dlg.write_btn.isEnabled())
+if box:
+    try:
+        brothercard.connect().close()
+        check("Zugriff auf die Kartenbox aus dem Flatpak", True)
+    except (brothercard.CardError, OSError) as e:
+        check(f"Zugriff auf die Kartenbox aus dem Flatpak ({e})", False)
 print(f"\n{sum(ok)}/{len(ok)} bestanden")
 sys.exit(0 if all(ok) else 1)

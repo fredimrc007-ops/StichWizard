@@ -1,5 +1,7 @@
 """Import/Export von Maschinenformaten über pyembroidery."""
 import os
+import unicodedata
+from contextlib import contextmanager
 
 import pyembroidery as pe
 
@@ -129,7 +131,32 @@ def _write(pattern, path, ext):
         if ext not in ("svg",) else {}
     if ext == "pes":
         settings["version"] = "6"      # PES 6 speichert Garnname, Nummer und Hersteller
+        with _ascii_threads(pattern):
+            pe.write(pattern, path, settings)
+        return
     pe.write(pattern, path, settings)
+
+
+@contextmanager
+def _ascii_threads(pattern):
+    """Garnnamen solange ohne Umlaute: pyembroidery zählt in PES Zeichen statt Bytes, nach einem
+    »Weiß« wären sonst alle weiteren Farben in der Datei falsch."""
+    tr = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue",
+                        "ß": "ss"})
+    keys = ("description", "catalog_number", "brand", "chart", "details")
+    old = [{k: getattr(t, k, None) for k in keys} for t in pattern.threadlist]
+    try:
+        for t in pattern.threadlist:
+            for k in keys:
+                v = getattr(t, k, None)
+                if isinstance(v, str):
+                    v = unicodedata.normalize("NFKD", v.translate(tr))
+                    setattr(t, k, v.encode("ascii", "ignore").decode("ascii"))
+        yield
+    finally:
+        for t, values in zip(pattern.threadlist, old):
+            for k, v in values.items():
+                setattr(t, k, v)
 
 
 def write_zip(pattern, path, name, formats):

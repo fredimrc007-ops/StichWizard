@@ -19,7 +19,7 @@ echo "== 1/6 Python $PYVER für Windows"
 echo "== 2/6 Windows-Pakete von PyPI"
 "$DIR/.venv/bin/python" -m pip download -q --only-binary=:all: --platform win_amd64 \
     --python-version "$PYTAG" --implementation cp -d wheels \
-    PySide6-Essentials shapely numpy pyembroidery pypdf
+    PySide6-Essentials shapely numpy pyembroidery pypdf pyusb libusb-package
 
 echo "== 3/6 Programmordner zusammenstellen"
 rm -rf stage && mkdir -p stage/python stage/app

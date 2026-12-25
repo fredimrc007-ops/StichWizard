@@ -138,6 +138,7 @@ class DesignAPI:
         if o.kind in ("shape", "text"):
             d["fill"] = {k: f[k] for k in ("type", "color", "angle", "density", "pattern",
                                            "motif", "size", "underlay", "underlay_first")}
+            d["fill"]["angle_auto"] = bool(f.get("angle_auto", False))
             d["fill"]["knockout"] = bool(f.get("knockout", True))
             if f.get("guide"):
                 d["fill"]["guide"] = [world(q) for q in f["guide"]]
@@ -240,7 +241,7 @@ class DesignAPI:
                 raise ApiError(f"satin_ul muss eines von {SATIN_ULS} sein")
             if "tie" in fill and fill["tie"] not in TIES:
                 raise ApiError(f"tie muss eines von {TIES} sein")
-            for k in ("underlay", "underlay_first", "split_random", "gradient_reverse",
+            for k in ("underlay", "underlay_first", "angle_auto", "split_random", "gradient_reverse",
                       "ul_contour", "tie_force", "auto_spacing", "underlay_auto", "puff",
                       "knockout"):
                 if k in fill:

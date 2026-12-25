@@ -268,7 +268,9 @@ neu berechnet, die Dichte bleibt richtig. Alt+Klick wählt ein einzelnes Objekt 
 alle ausgewählten Objekte gemeinsam.</li>
 <li><b>Stoffart</b> (Start, rechts): Webware, T-Shirt/Jersey, Polo/Piqué, Frottee, Fleece,
 Jeans, Kappe, Leder oder Seide – wie in Profi-Programmen werden Dichte, Zugausgleich und Unterlage
-beim Sticken an den Stoff angepasst, ohne deine eingestellten Werte zu ändern. Der Hinweis in der
+beim Sticken an den Stoff angepasst, ohne deine eingestellten Werte zu ändern. Das gilt für
+Flächen, Satinsäulen, Satinränder und Stickschriften; schmale Säulen bekommen dabei weniger
+Unterlage als breite. Der Hinweis in der
 Statuszeile nennt passendes Vlies und Topping.</li>
 <li><b>Stickbild verbessern</b> (Optimieren › Verbessern): <i>Überlappung entfernen</i> stickt Flächen, die von
 später gestickten Objekten verdeckt werden, nicht doppelt – ein schmaler Rand (einstellbar) bleibt
@@ -347,7 +349,18 @@ Ecken und Rundungen.</li>
 <ul>
 <li><i>Export › An Maschine senden</i>: USB-Stick einstecken, Ziel wählen, »Senden« – die Datei
 kommt im Format der eingestellten Maschine auf den Stick. Weitere Ordner (z. B. Netzwerkordner
-der Maschine) lassen sich hinzufügen und werden gemerkt.</li>
+der Maschine) lassen sich hinzufügen und werden gemerkt. Speicherkarten im Kartenleser (z. B.
+CompactFlash für ältere Brother-Maschinen) erscheinen genauso als Ziel. Mit <i>Weitere
+Stickdateien …</i> kommen fertige Dateien aus der Sammlung gleich mit auf Stick oder Karte.</li>
+<li>Alte Brother-Kartenbox (USB-WRITER von PE-DESIGN): Karte einlegen, unter <i>An
+Maschine senden</i> das Ziel <i>Brother-Kartenbox</i> wählen. Die ganze Karte wird gesichert,
+gelöscht, mit dem einen Design beschrieben und geprüft. Beim ersten Mal muss eine mit PE-DESIGN
+beschriebene Karte (ein Muster) stecken, sie dient als Vorlage.</li>
+<li><i>Start › Brother-Karte</i>: dieselbe Karte auslesen und alle Muster darauf mit Vorschaubild
+ansehen, öffnen, ins Design einfügen oder als PES speichern. Von hier lässt sich die Karte auch
+mit dem aktuellen Design oder einer Stickdatei neu beschreiben. Jede ausgelesene Karte wird
+gesichert und kann später zurückgeschrieben werden. Linux und Windows müssen die Box einmalig
+freigeben, StichWizard zeigt beim ersten Auslesen, wie das geht.</li>
 <li><i>Export › Simulationsvideo</i>: MP4-Video, wie das Design entsteht – zum Zeigen oder
 Teilen (benötigt ffmpeg).</li>
 </ul>
@@ -446,6 +459,9 @@ Eigene Start-/Endpunkte gehen immer vor.</li>
 <li><b>Kappe: von der Mitte nach außen</b> (bei Stoffart »Kappe«, abschaltbar im Optimierer):
 Objekte und Buchstaben werden von der Mitte nach außen und jedes Teil von unten nach oben
 gestickt, damit sich der Stoff auf der gewölbten Kappe nicht zur Seite schiebt.</li>
+<li><b>Winkel je Teil automatisch</b> (Eigenschaften › Füllstich): füllt jedes Teil einer Form
+entlang seiner Längsachse, z. B. Blütenblätter oder Blätter. Fast runde Teile behalten den
+eingestellten Stichwinkel. Die Wege zwischen den Teilen können etwas länger werden.</li>
 <li><b>Unterlage zuerst für alle Teile</b> (Eigenschaften › Füllstich): erst die Unterlage aller
 Teile einer Form, danach der Füllstich – stabilisiert große oder mehrteilige Flächen besser,
 kostet aber ein paar Sprünge mehr. Innerhalb einer zusammenhängenden Fläche kommt die

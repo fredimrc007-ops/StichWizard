@@ -28,6 +28,10 @@ sudo pacman -S pyside6 python-shapely python-numpy
 
 Selbst bauen: `./build_flatpak.sh` bzw. `./build_windows.sh` (unter Linux mit Wine).
 
+**Alte Brother-Kartenbox (USB-WRITER):** muss je Computer einmal freigegeben werden. StichWizard zeigt
+die Schritte beim ersten Klick auf „Start › Brother-Karte › Karte auslesen“ (Linux: ein Befehl im
+Terminal, Windows: Treiber WinUSB mit dem kostenlosen Programm [Zadig](https://zadig.akeo.ie/)).
+
 ## Wichtigste Funktionen
 
 - **Gestalten:** Formen, Linien, Bézier-Stift, Ebenen, Gruppieren, Ausrichten und Pfad-Operationen wie in Inkscape
@@ -36,7 +40,7 @@ Selbst bauen: `./build_flatpak.sh` bzw. `./build_windows.sh` (unter Linux mit Wi
 - **Digitalisieren:** Bild-Assistent, Bitmap nachzeichnen, AI/PDF/SVG als bearbeitbare Formen öffnen
 - **Optimieren:** intelligente Stichreihenfolge mit wenigen Sprüngen, Simulator, Stich-Editor, automatisches Aussparen
 - **Garn & Maschine:** 75 Garnkarten, Maschinenprofile, Stoffarten, Rahmen bis 360 × 200 mm
-- **Öffnen & Exportieren:** PES, DST, JEF, EXP, VP3, XXX u. v. m., Arbeitsblatt (PDF), Simulationsvideo, direkt auf den USB-Stick senden
+- **Öffnen & Exportieren:** PES, DST, JEF, EXP, VP3, XXX u. v. m., Arbeitsblatt (PDF), Simulationsvideo, direkt auf den USB-Stick oder die Brother-Karte senden
 - **Extras:** Produktvorschau, Design-Vorlagen, Projekte im Stickrahmen, Quiltblock, Stammbaum, Mal-Atelier
 - **KI-Anbindung (MCP):** StichWizard lässt sich von KI-Assistenten wie Claude steuern (Einrichtung unter Hilfe › KI-Anbindung)
 

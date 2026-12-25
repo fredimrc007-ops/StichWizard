@@ -114,10 +114,20 @@ def main():
             ("pyembroidery", "pyembroidery", "MIT", "https://github.com/EmbroidePy/pyembroidery",
              "https://github.com/EmbroidePy/pyembroidery"),
             ("pypdf", "pypdf (Illustrator-/PDF-Import)", "BSD-3-Clause", "https://pypdf.readthedocs.io",
-             "https://github.com/py-pdf/pypdf")):
+             "https://github.com/py-pdf/pypdf"),
+            ("pyusb", "PyUSB (Brother-Kartenbox)", "BSD-3-Clause", "https://github.com/pyusb/pyusb",
+             "https://github.com/pyusb/pyusb"),
+            ("libusb-package", "libusb (Brother-Kartenbox)",
+             "LGPL-2.1-or-later; Verpackung: Apache-2.0", "https://libusb.info",
+             "https://github.com/libusb/libusb"),
+            ("importlib-resources", "importlib_resources", "Apache-2.0",
+             "https://github.com/python/importlib_resources",
+             "https://github.com/python/importlib_resources")):
         ver, dist = dist_version(sp, pkg)
         if pkg == "PySide6-Essentials" and not ver:
             ver, dist = dist_version(sp, "PySide6")
+        if not ver and pkg in ("pyusb", "libusb-package", "importlib-resources"):
+            continue                            # nur in der Windows-Version
         files = copy_dist_licenses(dist, dest, pkg.lower())
         comps.append((label, ver or "?", lic, home, src, files))
     n_fonts, nc = fonts_file(dest)
@@ -135,7 +145,7 @@ def main():
                 out.write("  Lizenzdateien: " + ", ".join(files) + "\n")
             out.write("\n")
         out.write(
-            "Hinweis zu Qt/PySide6 und GEOS (LGPL):\n"
+            "Hinweis zu Qt/PySide6, GEOS und libusb (LGPL):\n"
             "  Diese Bibliotheken werden unverändert als eigene Dateien mitgeliefert und dynamisch\n"
             "  geladen. Du darfst sie durch eigene, kompatible Versionen ersetzen. Den Quellcode\n"
             "  der verwendeten Versionen gibt es unter den oben genannten Adressen; auf Anfrage\n"

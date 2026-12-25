@@ -15,6 +15,7 @@ from .threads import HOOPS
 DEFAULT_FILL = {"type": "tatami", "color": "#E53935", "angle": 45.0, "density": 0.4,
                 "stitch_len": 3.5, "underlay": True, "pull": 0.15,
                 "underlay_first": False,  # Unterlage aller Teile vor dem Deckstich
+                "angle_auto": False,     # Stichwinkel je Teil entlang seiner Längsachse
                 "color2": "#1E88E5",      # zweite Farbe (Farbverlauf)
                 "gradient_reverse": False,
                 "satin_type": "satin",    # Säulen-Satin: satin | zigzag | estitch
@@ -325,7 +326,7 @@ class EmbObject:
                               t.get("arc", 0.0), t.get("emb_density", 0.0), t.get("emb_pull", 0.0),
                               bool(self.fill.get("underlay", True)), None, path,
                               t.get("path_align", "center"), bool(t.get("path_flip", False)),
-                              *self._text_fx(), reverse=reverse)
+                              *self._text_fx(), reverse=reverse, fabric=engine.FABRIC)
 
     def _emb_choose(self, size, path_scale, xf):
         """Stickschrift: Buchstaben vorwärts oder rückwärts – je nachdem, was mit dem automatischen
