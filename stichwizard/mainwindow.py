@@ -5195,6 +5195,8 @@ class MainWindow(QMainWindow):
                                    "Rahmens hinaus. Trotzdem senden?",
                                    QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
                 return None
+        if folder == machinesend.BOX:
+            return self._send_to_box(ask=not choose)
         name, fmt = dlg.name.text().strip() or "Design", dlg.fmt.currentData()
         target = os.path.join(folder, f"{name}.{fmt}")
         if os.path.exists(target) and not choose and QMessageBox.question(
@@ -5228,6 +5230,31 @@ class MainWindow(QMainWindow):
         self.lbl_tip.setText(msg)
         self.statusBar().showMessage(msg, 10000)
         return path
+
+    def _send_to_box(self, ask=True):
+        """Design auf die Karte in der alten Brother-Kartenbox schreiben (löscht sie vorher)."""
+        from . import machinesend
+        if ask:
+            box = QMessageBox(QMessageBox.Warning, APP, "Die ganze Karte löschen und mit diesem "
+                              "Design neu beschreiben?", parent=self)
+            box.setInformativeText("Der alte Inhalt wird vorher auf diesem Computer gesichert. "
+                                   "Box und Karte bitte erst abziehen, wenn alles fertig ist.")
+            yes = box.addButton("Karte löschen und beschreiben", QMessageBox.AcceptRole)
+            box.setDefaultButton(box.addButton("Abbrechen", QMessageBox.RejectRole))
+            box.exec()
+            if box.clickedButton() is not yes:
+                return None
+        try:
+            with self._progress("Karte wird gesichert …") as step:
+                backup = machinesend.send_to_box(self.doc, self.prefs.get("optimize_export"),
+                                                 lambda text, f: step(f, text))
+        except Exception as e:
+            QMessageBox.critical(self, APP, f"Die Karte wurde nicht richtig beschrieben:\n{e}")
+            return None
+        msg = "Karte beschrieben und geprüft. Sie kann jetzt entnommen werden."
+        self.lbl_tip.setText(msg)
+        self.statusBar().showMessage(msg + f" Sicherung: {backup}", 10000)
+        return backup
 
     def export_sim_video(self, path=None, opts=None):
         """Simulationsvideo (MP4) – ohne ffmpeg als Einzelbilder (PNG) in einen Ordner."""
@@ -5498,7 +5525,9 @@ class MainWindow(QMainWindow):
             dlg.setMinimumDuration(400)
             QApplication.setOverrideCursor(Qt.WaitCursor)
 
-            def step(f):
+            def step(f, text=None):
+                if text:
+                    dlg.setLabelText(text)
                 dlg.setValue(int(f * 100))
                 QApplication.processEvents()
             try:

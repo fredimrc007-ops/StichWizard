@@ -13,7 +13,9 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QPushButton, QVBoxLayout)
 
-from . import fileio, icons
+from . import brothercard, brotherimage, fileio, icons
+
+BOX = "brother-kartenbox:"        # Ziel »alte Brother-Kartenbox« statt eines Ordners
 
 
 # --------------------------------------------------------------- Laufwerke
@@ -219,6 +221,70 @@ def send(doc, folder, name, fmt, optimize=False, worksheet=None, extra_files=(),
     return path
 
 
+# ------------------------------------------------- Alte Brother-Kartenbox (USB-WRITER)
+def card_folder():
+    """Ordner für die Sicherungen der Stickkarten; die neueste brauchbare dient als Vorlage."""
+    from PySide6.QtCore import QStandardPaths
+    base = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation) or \
+        os.path.expanduser("~/.stichwizard")
+    d = os.path.join(base, "brother-karten")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _template(old):
+    """Vorlage für das Kartenabbild: die eingelegte Karte oder die neueste brauchbare Sicherung."""
+    d = card_folder()
+    for name in [None] + sorted((n for n in os.listdir(d) if n.endswith(".bin")), reverse=True):
+        try:
+            if name is None:
+                data = old
+            else:
+                with open(os.path.join(d, name), "rb") as f:
+                    data = f.read()
+            brotherimage.check_template(data)
+            return data
+        except (brotherimage.ImageError, OSError):
+            continue
+    raise brotherimage.ImageError(
+        "Für diese Karte fehlt eine Vorlage. Bitte einmal eine Karte einlegen, die mit PE-DESIGN "
+        "beschrieben wurde und genau ein Muster enthält.")
+
+
+def card_design(doc, optimize=False):
+    """Das Design so, wie es auf die Karte kommt (über eine PES-Datei)."""
+    import tempfile
+
+    import pyembroidery as pe
+
+    from . import threads
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "karte.pes")
+        fileio.export_file(doc, path, optimize)
+        with open(path, "rb") as f:
+            data = f.read()
+        colors = []
+        for t in pe.read(path).threadlist:
+            rgb = t.color & 0xFFFFFF
+            m = threads.chart_match(f"#{rgb:06X}", "Brother Embroidery")
+            colors.append((rgb, m[1] if m else None))
+    return brotherimage.read_design(data, colors)
+
+
+def send_to_box(doc, optimize=False, progress=None, usb=None):
+    """GANZE KARTE in der Brother-Kartenbox löschen und mit diesem Design beschreiben. Der alte
+    Inhalt wird vorher gesichert. Liefert den Pfad der Sicherung."""
+    import time
+    design = card_design(doc, optimize)
+    backup = os.path.join(card_folder(), time.strftime("karte-%Y%m%d-%H%M%S.bin"))
+
+    def image(old):
+        blank = old.count(0xFF) == len(old)
+        return brotherimage.build(_template(old), design, size=None if blank else len(old))
+    brothercard.write_card(image, backup, brotherimage.MAGIC[0], progress, usb)
+    return backup
+
+
 # ------------------------------------------------------------------ Fenster
 class SendDialog(QDialog):
     def __init__(self, parent, machine, design_name, folders=(), stats=None):
@@ -309,6 +375,10 @@ class SendDialog(QDialog):
                            card))
         for _, path, label, card in sorted(drives):      # Karten zuerst
             self._add(path, label, True, card)
+        if brothercard.find_device():
+            it = QListWidgetItem("Brother-Kartenbox:  Karte neu beschreiben (ein Muster)")
+            it.setData(Qt.UserRole, (BOX, False))
+            self.list.addItem(it)
         for f in self.extra:
             self._add(f, f"Ordner:  {f}", False, False)
         if sys.platform.startswith("linux"):
@@ -368,6 +438,9 @@ class SendDialog(QDialog):
     def _update(self):
         path, removable = self.target()
         self.ok_btn.setEnabled(bool(path))
+        box = path == BOX                   # auf die Karte kommt nur das Muster, ohne Dateinamen
+        for w in (self.name, self.short, self.fmt, self.sheet, self.more_btn):
+            w.setEnabled(not box)
         self.eject.setVisible(bool(removable))
         tips = []
         waiting = [m for _, m, media in self.cards if media]
@@ -386,4 +459,7 @@ class SendDialog(QDialog):
         if self.is_card() and self.fmt.currentData() == "pes" and not self.short.isChecked():
             tips.append("Tipp für ältere Brother-Maschinen mit Kartenschacht: Zeigt die Maschine "
                         "die Datei nicht an, »Kurzer Dateiname« anhaken.")
+        if box:
+            tips = ["Die ganze Karte wird gelöscht und mit diesem Design neu beschrieben. "
+                    "Der alte Inhalt wird vorher gesichert."]
         self.hint.setText("<br>".join(tips))

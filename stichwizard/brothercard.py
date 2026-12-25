@@ -1,10 +1,11 @@
-"""Alte Brother-Kartenbox (PE-Design/PED-Basic, »USB-WRITER«, USB 04f9:2100) auslesen.
+"""Alte Brother-Kartenbox (PE-Design/PED-Basic, »USB-WRITER«, USB 04f9:2100) lesen und schreiben.
 
 Die Box ist kein Laufwerk, sondern wird direkt über USB angesprochen (Linux, usbfs – ohne
-Zusatzpakete). Dieses Modul kann nur lesen: Löschen (0x02) und Schreiben (0x09) sind gesperrt.
+Zusatzpakete). Gelöscht (0x02) und geschrieben (0x09) wird nur in program(); alle anderen Wege
+lassen diese Befehle nicht durch. Vor dem Schreiben sichert write_card() die Karte.
 Protokoll nach der Beschreibung von github.com/DarkPitoune/BrotherCardWriter (CARD_FORMAT.md).
 
-Aufruf:  python3 brothercard.py sicherung.bin
+Aufruf:  python3 brothercard.py sicherung.bin       (nur auslesen)
 """
 import errno
 import glob
@@ -14,14 +15,16 @@ import sys
 
 VENDOR = "04f9"
 PRODUCTS = ("2100", "2101", "2102", "2103")
-EP_IN = 0x82
+EP_IN, EP_OUT = 0x82, 0x01
 CHUNK = 8192                    # ab ungeraden Adressen liefert die Box falsche Daten
 MAX_SIZE = 1024 * 1024          # größte Karte, die gelesen wird
 
 STATUS, VERSION, HASH, IDENT, CHALLENGE, STATE = 0x01, 0x03, 0x05, 0x06, 0x07, 0x0E
 READ, INIT = 0x08, 0x0A
-# Nur diese Befehle gehen an die Box. 0x02 LÖSCHT die ganze Karte, obwohl er wie eine Abfrage
-# aussieht; 0x09 schreibt.
+ERASE, WRITE = 0x02, 0x09       # nur in program()
+WRITE_CHUNK = 12954             # Blockgröße von PE-DESIGN
+# Nur diese Befehle gehen über ask() und tell(). 0x02 LÖSCHT die ganze Karte, obwohl er wie eine
+# Abfrage aussieht.
 SAFE_IN = frozenset((STATUS, VERSION, HASH, IDENT, CHALLENGE, STATE))
 SAFE_OUT = frozenset((READ, INIT))
 
@@ -90,8 +93,17 @@ class UsbFs:
             raise
         return buf.raw[:n]
 
+    def bulk_out(self, data, timeout):
+        import ctypes
+        buf = ctypes.create_string_buffer(bytes(data), len(data))
+        arg = struct.pack("@IIIP", EP_OUT, len(data), timeout, ctypes.addressof(buf))
+        return self._ioctl(self._code(3, 2, len(arg)), arg)
+
     def clear_in(self):
         self._ioctl(self._code(2, 21, 4), struct.pack("I", EP_IN))      # CLEAR_HALT
+
+    def clear_out(self):
+        self._ioctl(self._code(2, 21, 4), struct.pack("I", EP_OUT))
 
     def close(self):
         try:
@@ -163,10 +175,7 @@ class CardBox:
             self.key = self.fetch_key()
         self.ask(STATE, 1)
         self.ask(VERSION, 2)
-        h = self.ask(HASH, 4)
-        if len(h) != 4:
-            raise CardError("Die Kartenbox antwortet unvollständig.")
-        self.ask(CHALLENGE, 1, *challenge(h, self.key))
+        self._unlock()
         self.usb.clear_in()
         self.tell(READ, offset, length)
         out, empty = b"", 0
@@ -178,6 +187,45 @@ class CardBox:
                                 f"({len(out)} von {length} Bytes).")
             out += part
         return out
+
+    def _unlock(self):
+        """Den nächsten Lese- oder Schreibbefehl freigeben."""
+        h = self.ask(HASH, 4)
+        if len(h) != 4:
+            raise CardError("Die Kartenbox antwortet unvollständig.")
+        self.ask(CHALLENGE, 1, *challenge(h, self.key))
+
+    def _write(self, offset, data):
+        if self.ask(STATUS, 1) != b"\x01":
+            raise CardError("Die Kartenbox ist nicht bereit.")
+        self.ask(STATE, 1)
+        self._unlock()
+        self.usb.clear_out()
+        self.usb.control(0x40, WRITE, 0, 0, struct.pack("<II", offset, len(data)), 5000)
+        for i in range(0, len(data), 16):
+            part = data[i:i + 16]
+            if self.usb.bulk_out(part, 5000) != len(part):
+                raise CardError(f"Schreiben bei 0x{offset + i:05x} abgebrochen.")
+
+    def program(self, image, activate, progress=None):
+        """GANZE KARTE LÖSCHEN und image schreiben. Das Byte bei activate (erster Buchstabe von
+        »brother_sewing«) kommt zuletzt: Bricht das Schreiben ab, erkennt die Maschine die Karte
+        nicht, statt ein halbes Muster zu sticken. Braucht vorher open_card() und read()."""
+        if not self.key:
+            raise CardError("Die Karte wurde vor dem Schreiben nicht gelesen.")
+        done = self.usb.control(0xC0, ERASE, 0, 0, bytes(1), 60000)
+        if done != b"\xff":
+            raise CardError(f"Löschen fehlgeschlagen (Antwort {done.hex() or 'leer'}).")
+        body = bytearray(image)
+        body[activate] = 0xFF
+        used = len(bytes(body).rstrip(b"\xff"))
+        for offset in range(0, used, WRITE_CHUNK):
+            part = bytes(body[offset:min(offset + WRITE_CHUNK, used)])
+            if part.count(0xFF) != len(part):       # leere Blöcke sind nach dem Löschen schon 0xFF
+                self._write(offset, part)
+            if progress:
+                progress(min(offset + WRITE_CHUNK, used) / used)
+        self._write(activate, image[activate:activate + 1])
 
     def read_all(self, progress=None):
         """Ganze Karte. Hinter dem Kartenende wiederholt sich der Inhalt oder die Box bricht ab."""
@@ -205,28 +253,80 @@ def card_size(data):
     return len(data)
 
 
-def backup(path, progress=None):
-    """Karte zweimal lesen, vergleichen und als neue Datei sichern. Liefert die Daten."""
+def connect():
+    """Verbindung zur Kartenbox. Der Aufrufer schließt sie mit close()."""
     dev = find_device()
     if not dev:
         raise CardError("Keine Brother-Kartenbox gefunden.")
-    if os.path.exists(path):
-        raise CardError(f"{path} gibt es schon.")
     try:
-        usb = UsbFs(dev)
+        return UsbFs(dev)
     except PermissionError:
         raise CardError(f"Kein Zugriff auf {dev} – die Freigabe (udev-Regel) fehlt.") from None
+
+
+def read_twice(box, progress=None):
+    """Karte zweimal lesen und vergleichen."""
+    box.open_card()
+    first = box.read_all(progress)
+    if box.read_all(progress) != first:
+        raise CardError("Zweimal gelesen, zwei Ergebnisse – Karte neu einstecken.")
+    return first
+
+
+def save_new(path, data):
+    """Als neue Datei sicher auf die Platte schreiben, nie etwas überschreiben."""
+    with open(path, "xb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def backup(path, progress=None):
+    """Karte zweimal lesen, vergleichen und als neue Datei sichern. Liefert die Daten."""
+    if os.path.exists(path):
+        raise CardError(f"{path} gibt es schon.")
+    usb = connect()
     try:
-        box = CardBox(usb)
-        box.open_card()
-        first = box.read_all(progress)
-        if box.read_all(progress) != first:
-            raise CardError("Zweimal gelesen, zwei Ergebnisse – Karte neu einstecken.")
+        data = read_twice(CardBox(usb), progress)
     finally:
         usb.close()
-    with open(path, "xb") as f:
-        f.write(first)
-    return first
+    save_new(path, data)
+    return data
+
+
+def write_card(make_image, backup_path, activate, progress=None, usb=None):
+    """Karte sichern, löschen, neu beschreiben und zurücklesen. make_image(alte_daten) liefert das
+    neue Abbild; wirft es einen Fehler, bleibt die Karte unberührt. progress(text, anteil)."""
+    def step(text, a, b):
+        return (lambda f: progress(text, a + (b - a) * f)) if progress else None
+
+    usb = usb or connect()
+    try:
+        box = CardBox(usb)
+        reading = step("Karte wird gesichert …", 0, 0.4)
+        old = read_twice(box, reading and (lambda n: reading(min(1, n / MAX_SIZE))))
+        image = make_image(old)
+        blank = old.count(0xFF) == len(old)         # leere Karte: Größe nicht erkennbar
+        if len(image) != len(old) and not blank:
+            raise CardError("Das neue Abbild passt nicht zur Kartengröße.")
+        save_new(backup_path, old)
+        if progress:
+            progress("Karte wird gelöscht …", 0.4)
+        try:
+            box.program(image, activate, step("Karte wird beschrieben …", 0.42, 0.75))
+            box.open_card()
+            checking = step("Karte wird geprüft …", 0.75, 1)
+            new = box.read_all(checking and (lambda n: checking(min(1, n / MAX_SIZE))))
+        except (CardError, OSError) as e:
+            raise CardError(f"Schreiben abgebrochen: {e}\nDie Karte ist jetzt leer oder "
+                            f"unvollständig. Der alte Inhalt ist gesichert:\n{backup_path}") from e
+        if new != image[:len(new)] or image[len(new):].strip(b"\xff"):
+            bad = next((i for i, (a, b) in enumerate(zip(new, image)) if a != b), len(new))
+            raise CardError(f"Die Prüfung ist fehlgeschlagen (ab 0x{bad:05x}). Bitte so nicht "
+                            f"sticken. Der alte Inhalt ist gesichert:\n{backup_path}")
+    finally:
+        usb.close()
+    return image
 
 
 if __name__ == "__main__":

@@ -167,6 +167,52 @@ dlg.grab().save(os.path.join(OUT, "karte.png"))
 dlg.short.setChecked(True)
 check("Tipp verschwindet mit kurzem Namen", "Brother" not in dlg.hint.text())
 dlg.close()
+# Alte Brother-Kartenbox: nur als Ziel da, wenn sie angesteckt ist
+from stichwizard import brothercard, brotherimage
+real_find, real_write, calls = brothercard.find_device, brothercard.write_card, []
+dlg = machinesend.SendDialog(w, w.machine(), "Test", [usb])
+boxes = [i for i in range(dlg.list.count()) if dlg.list.item(i).data(0x0100)[0] == machinesend.BOX]
+check("Ohne Kartenbox kein Ziel dafür", not boxes); dlg.close()
+brothercard.find_device = lambda *a: "/dev/bus/usb/003/013"
+def choose_box(dlg):
+    i = next(i for i in range(dlg.list.count())
+             if dlg.list.item(i).data(0x0100)[0] == machinesend.BOX)
+    dlg.list.setCurrentRow(i)
+    dlg.show(); QTest.qWait(100); dlg.grab().save(os.path.join(OUT, "kartenbox.png")); dlg.hide()
+    calls.append(("hinweis", "gelöscht" in dlg.hint.text() and not dlg.name.isEnabled()))
+    return True
+brothercard.write_card = lambda make, path, activate, progress, usb=None: (
+    progress("Karte wird gelöscht …", 0.4), calls.append((path, activate)))
+back = w.send_to_machine(choose_box)
+check("Kartenbox: Hinweis aufs Löschen, Sicherung im eigenen Ordner",
+      calls[0][1] and back == calls[1][0] and back.startswith(machinesend.card_folder()) and
+      calls[1][1] == 0xC0)
+cd = machinesend.card_design(w.doc)
+st = w.doc.stats()
+check(f"Design für die Karte ({len(cd.indexes)} Farben, {cd.width / 10} × {cd.height / 10} mm)",
+      len(cd.indexes) == len(cd.codes) == len(cd.rgb) >= 1 and
+      abs(cd.width / 10 - st["width"]) < 1.5 and abs(cd.height / 10 - st["height"]) < 1.5)
+# Garnnamen mit Umlaut (»Weiß«) dürfen die folgenden Farben in der PES-Datei nicht verschieben
+from stichwizard import fileio
+pat = pe.EmbPattern()
+for k, (name, col) in enumerate((("Weiß", 0xF0F0F0), ("Türkis", 0x26C6DA), ("Rot", 0xE53935))):
+    pat.add_thread({"rgb": col, "description": name})
+    if k:
+        pat.color_change()
+    pat.add_stitch_absolute(pe.STITCH, 10 * k, 0); pat.add_stitch_absolute(pe.STITCH, 10 * k, 30)
+pat.end()
+fileio._write(pat, os.path.join(OUT, "umlaut.pes"), "pes")
+check("PES: Farben nach Garnnamen mit Umlaut richtig",
+      [t.color & 0xFFFFFF for t in pe.read(os.path.join(OUT, "umlaut.pes")).threadlist] ==
+      [0xF0F0F0, 0x26C6DA, 0xE53935] and pat.threadlist[0].description == "Weiß")
+def broken(*a, **k):
+    raise brothercard.CardError("Test")
+brothercard.write_card = broken
+_crit, seen = QMessageBox.critical, []
+QMessageBox.critical = staticmethod(lambda *a, **k: seen.append(a[-1]))
+check("Kartenbox: Fehler wird gemeldet", w.send_to_machine(choose_box) is None and "Test" in seen[0])
+QMessageBox.critical = _crit
+brothercard.find_device, brothercard.write_card = real_find, real_write
 check("Abbrechen sendet nichts", w.send_to_machine(lambda dlg: False) is None)
 QTest.qWait(50)      # Qt meldet nach dem ersten Bild im PDF einmal »LanguageChange«
 dlg = machinesend.SendDialog(w, w.machine(), "Test", [])
