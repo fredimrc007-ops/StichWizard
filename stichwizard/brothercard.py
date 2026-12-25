@@ -1,7 +1,7 @@
 """Alte Brother-Kartenbox (PE-Design/PED-Basic, »USB-WRITER«, USB 04f9:2100) lesen und schreiben.
 
-Die Box ist kein Laufwerk, sondern wird direkt über USB angesprochen (Linux, usbfs – ohne
-Zusatzpakete). Gelöscht (0x02) und geschrieben (0x09) wird nur in program(); alle anderen Wege
+Die Box ist kein Laufwerk, sondern wird direkt über USB angesprochen: unter Linux über usbfs (ohne
+Zusatzpakete), unter Windows über libusb (Pakete pyusb und libusb-package). Gelöscht (0x02) und geschrieben (0x09) wird nur in program(); alle anderen Wege
 lassen diese Befehle nicht durch. Vor dem Schreiben sichert write_card() die Karte.
 Protokoll nach der Beschreibung von github.com/DarkPitoune/BrotherCardWriter (CARD_FORMAT.md).
 
@@ -33,8 +33,19 @@ class CardError(Exception):
     pass
 
 
+class AccessError(CardError):
+    """Die Box ist da, aber dieser Computer gibt sie noch nicht frei (einmalige Einrichtung)."""
+
+
 def find_device(sys_root="/sys", dev_root="/dev"):
-    """Gerätedatei der Kartenbox (/dev/bus/usb/BBB/DDD) oder None."""
+    """Kartenbox: Gerätedatei (Linux, /dev/bus/usb/BBB/DDD) bzw. Beschreibung, sonst None."""
+    if not sys.platform.startswith("linux"):
+        try:
+            dev = LibUsb.find()
+        except (ImportError, OSError, ValueError):
+            return None
+        return f"USB {dev.bus}/{dev.address}" if dev else None
+
     def attr(d, name):
         try:
             with open(os.path.join(d, name), encoding="ascii") as f:
@@ -111,6 +122,63 @@ class UsbFs:
         except OSError:
             pass
         os.close(self.fd)
+
+
+class LibUsb:
+    """Derselbe Zugriff über libusb, für Windows."""
+
+    @staticmethod
+    def find():
+        import libusb_package
+        import usb.core
+        return usb.core.find(
+            backend=libusb_package.get_libusb1_backend(),
+            custom_match=lambda d: d.idVendor == int(VENDOR, 16) and
+            f"{d.idProduct:04x}" in PRODUCTS)
+
+    def __init__(self):
+        import usb.core
+        import usb.util
+        self.dev = self.find()
+        if self.dev is None:
+            raise CardError("Keine Brother-Kartenbox gefunden.")
+        try:
+            usb.util.claim_interface(self.dev, 0)
+        except NotImplementedError:             # Windows: noch kein passender Treiber
+            raise AccessError("Für die Kartenbox fehlt der USB-Treiber.") from None
+        except usb.core.USBError as e:
+            # Windows meldet ohne WinUSB-Treiber je nach Zustand auch »nicht gefunden«
+            if e.errno in (errno.EACCES, errno.ENOENT):
+                raise AccessError("Kein Zugriff auf die Kartenbox.") from None
+            if e.errno == errno.EBUSY:
+                raise CardError("Ein anderes Programm benutzt gerade die Kartenbox.") from None
+            raise
+
+    def control(self, kind, request, value, index, data, timeout):
+        if kind & 0x80:
+            return bytes(self.dev.ctrl_transfer(kind, request, value, index, len(data), timeout))
+        n = self.dev.ctrl_transfer(kind, request, value, index, bytes(data), timeout)
+        return bytes(data)[:n]
+
+    def bulk_in(self, length, timeout):
+        import usb.core
+        try:
+            return bytes(self.dev.read(EP_IN, length, timeout))
+        except usb.core.USBTimeoutError:
+            return b""
+
+    def bulk_out(self, data, timeout):
+        return self.dev.write(EP_OUT, bytes(data), timeout)
+
+    def clear_in(self):
+        self.dev.clear_halt(EP_IN)
+
+    def clear_out(self):
+        self.dev.clear_halt(EP_OUT)
+
+    def close(self):
+        import usb.util
+        usb.util.dispose_resources(self.dev)
 
 
 # Freigabe: Jede Box hat 4 eigene Schlüsselbytes. Auf IDENT (wValue, wIndex) addiert die Box sie,
@@ -255,13 +323,15 @@ def card_size(data):
 
 def connect():
     """Verbindung zur Kartenbox. Der Aufrufer schließt sie mit close()."""
+    if not sys.platform.startswith("linux"):
+        return LibUsb()
     dev = find_device()
     if not dev:
         raise CardError("Keine Brother-Kartenbox gefunden.")
     try:
         return UsbFs(dev)
     except PermissionError:
-        raise CardError(f"Kein Zugriff auf {dev} – die Freigabe (udev-Regel) fehlt.") from None
+        raise AccessError(f"Kein Zugriff auf {dev} – die Freigabe (udev-Regel) fehlt.") from None
 
 
 def read_twice(box, progress=None):

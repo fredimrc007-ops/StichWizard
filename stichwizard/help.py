@@ -352,14 +352,15 @@ kommt im Format der eingestellten Maschine auf den Stick. Weitere Ordner (z. B. 
 der Maschine) lassen sich hinzufügen und werden gemerkt. Speicherkarten im Kartenleser (z. B.
 CompactFlash für ältere Brother-Maschinen) erscheinen genauso als Ziel. Mit <i>Weitere
 Stickdateien …</i> kommen fertige Dateien aus der Sammlung gleich mit auf Stick oder Karte.</li>
-<li>Alte Brother-Kartenbox (USB-WRITER von PE-DESIGN, nur Linux): Karte einlegen, unter <i>An
+<li>Alte Brother-Kartenbox (USB-WRITER von PE-DESIGN): Karte einlegen, unter <i>An
 Maschine senden</i> das Ziel <i>Brother-Kartenbox</i> wählen. Die ganze Karte wird gesichert,
 gelöscht, mit dem einen Design beschrieben und geprüft. Beim ersten Mal muss eine mit PE-DESIGN
 beschriebene Karte (ein Muster) stecken, sie dient als Vorlage.</li>
 <li><i>Start › Brother-Karte</i>: dieselbe Karte auslesen und alle Muster darauf mit Vorschaubild
 ansehen, öffnen, ins Design einfügen oder als PES speichern. Von hier lässt sich die Karte auch
 mit dem aktuellen Design oder einer Stickdatei neu beschreiben. Jede ausgelesene Karte wird
-gesichert und kann später zurückgeschrieben werden.</li>
+gesichert und kann später zurückgeschrieben werden. Linux und Windows müssen die Box einmalig
+freigeben, StichWizard zeigt beim ersten Auslesen, wie das geht.</li>
 <li><i>Export › Simulationsvideo</i>: MP4-Video, wie das Design entsteht – zum Zeigen oder
 Teilen (benötigt ffmpeg).</li>
 </ul>

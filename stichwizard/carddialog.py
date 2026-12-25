@@ -2,10 +2,11 @@
 Vorschaubild ansehen und übernehmen, Karte neu beschreiben oder eine Sicherung zurückspielen."""
 import os
 import re
+import sys
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QHBoxLayout,
+from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                                QVBoxLayout)
 
@@ -15,6 +16,50 @@ from .browser import EXTS, THUMB, load_design, render_thumbnail
 APP = "StichWizard"
 NO_BOX = ("Keine Brother-Kartenbox gefunden. Bitte die Box am PC anstecken und die Karte "
           "einlegen.")
+
+
+# Einmalige Freigabe der Kartenbox unter Linux; gilt für alle vier Modelle
+UDEV_COMMAND = (
+    """echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="04f9", ATTR{idProduct}=="210[0-3]", """
+    """TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-brother-kartenbox.rules && """
+    """sudo udevadm control --reload""")
+ZADIG = "https://zadig.akeo.ie/"
+
+
+def setup_text(platform=sys.platform):
+    """(Anleitung, Knopf, Text zum Kopieren, Adresse) für die einmalige Einrichtung der Box."""
+    if platform.startswith("linux"):
+        return ("Linux gibt die Kartenbox erst nach einer einmaligen Freigabe frei:\n\n"
+                "1. Unten auf »Befehl kopieren« klicken.\n"
+                "2. Ein Terminal öffnen, den Befehl einfügen und mit dem Kennwort bestätigen.\n"
+                "3. Die Kartenbox ab- und wieder anstecken.", "Befehl kopieren", UDEV_COMMAND, None)
+    if platform == "win32":
+        return ("Windows braucht einmalig einen USB-Treiber für die Kartenbox (WinUSB). Das "
+                "kostenlose Programm Zadig richtet ihn ein:\n\n"
+                "1. Zadig öffnen und im Menü »Options« den Punkt »List All Devices« einschalten.\n"
+                "2. In der Liste die Kartenbox wählen. Darunter muss »USB ID 04F9 2100« stehen "
+                "(auch 2101 bis 2103 ist richtig).\n"
+                "3. Als Treiber »WinUSB« einstellen und auf »Install Driver« oder »Replace "
+                "Driver« klicken.\n\n"
+                "Unbedingt nur die Kartenbox wählen, kein anderes Gerät. PE-DESIGN kann die Box "
+                "mit diesem Treiber nicht mehr benutzen.", "Zadig-Seite öffnen", None, ZADIG)
+    return ("Bitte andere Programme schließen, die die Kartenbox benutzen, und die Box ab- und "
+            "wieder anstecken.", None, None, None)
+
+
+def show_setup(parent, error):
+    """Hinweis, wie die Kartenbox auf diesem Computer einmalig freigegeben wird."""
+    text, label, command, link = setup_text()
+    box = QMessageBox(QMessageBox.Information, APP, str(error), parent=parent)
+    box.setInformativeText(text)
+    act = box.addButton(label, QMessageBox.ActionRole) if label else None
+    box.addButton("Schließen", QMessageBox.RejectRole)
+    box.exec()
+    if act is not None and box.clickedButton() is act:
+        if command:
+            QApplication.clipboard().setText(command)
+        else:
+            QDesktopServices.openUrl(QUrl(link))
 
 
 def confirm(parent, question, doc=None, note=""):
@@ -45,6 +90,9 @@ def _run(parent, progress, job):
     try:
         with progress("Karte wird gesichert …", parent) as step:
             return job(lambda text, f: step(f, text))
+    except brothercard.AccessError as e:
+        show_setup(parent, e)
+        return None
     except Exception as e:
         QMessageBox.critical(parent, APP, f"Die Karte wurde nicht richtig beschrieben:\n{e}")
         return None
@@ -185,6 +233,9 @@ class CardDialog(QDialog):
         try:
             with self.progress("Karte wird ausgelesen …", self) as step:
                 data, path = machinesend.read_box(lambda text, f: step(f, text))
+        except brothercard.AccessError as e:
+            show_setup(self, e)
+            return
         except Exception as e:
             QMessageBox.critical(self, APP, f"Die Karte ließ sich nicht auslesen:\n{e}")
             return

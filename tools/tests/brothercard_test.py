@@ -2,6 +2,7 @@
 
 Mit dem Pfad einer echten Kartensicherung als Argument wird zusätzlich geprüft, dass das Abbild
 dieser Karte Byte für Byte neu entsteht."""
+import array
 import os
 import random
 import struct
@@ -89,6 +90,65 @@ usb = FakeKernel()
 check("Antwort der Box kommt aus dem Puffer an (Abfrage und Daten)",
       usb.control(0xC0, bc.VERSION, 0, 0, bytes(2), 1) == b"\x04\x23" and
       usb.bulk_in(64, 1) == b"\x04\x23")
+
+
+# ---- Windows: Zugriff über libusb, mit nachgebautem pyusb-Gerät
+class FakeDev:
+    idVendor, idProduct, bus, address = 0x04F9, 0x2100, 1, 7
+
+    def __init__(self, box):
+        self.box = box
+
+    def ctrl_transfer(self, kind, req, value, index, data, timeout):
+        if kind & 0x80:
+            return array.array("B", self.box.control(kind, req, value, index, bytes(data), timeout))
+        return len(self.box.control(kind, req, value, index, data, timeout))
+
+    def read(self, ep, n, timeout):
+        assert ep == bc.EP_IN
+        part = self.box.bulk_in(n, timeout)
+        if not part:
+            raise usb.core.USBTimeoutError("Zeit abgelaufen", errno=110)
+        return array.array("B", part)
+
+    def write(self, ep, data, timeout):
+        assert ep == bc.EP_OUT
+        return self.box.bulk_out(data, timeout)
+
+    def clear_halt(self, ep):
+        pass
+
+
+try:
+    import usb.core
+    import usb.util
+except ImportError:
+    print("(pyusb fehlt – Windows-Zugriff übersprungen)")
+else:
+    from unittest import mock
+    tpl0 = template()
+    box = FakeBox(tpl0)
+    claim = mock.patch.object(usb.util, "claim_interface")
+    with claim as claimed, mock.patch.object(bc.LibUsb, "find", staticmethod(lambda: FakeDev(box))), \
+            mock.patch.object(usb.util, "dispose_resources"), \
+            mock.patch.object(bc.sys, "platform", "win32"):
+        check("Windows: Box gefunden", bc.find_device() == "USB 1/7")
+        new = bytearray(tpl0)
+        new[0x5000] ^= 0xFF
+        with tempfile.TemporaryDirectory() as tmp:
+            bc.write_card(lambda old: bytes(new), os.path.join(tmp, "w.bin"), 0xC0)
+            check("Windows: Karte gelesen, gesichert, beschrieben und geprüft",
+                  box.card == new and open(os.path.join(tmp, "w.bin"), "rb").read() == tpl0)
+        for what, err, want in (
+                ("ohne Treiber", NotImplementedError(), bc.AccessError),
+                ("ohne Rechte", usb.core.USBError("x", errno=13), bc.AccessError),
+                ("belegt", usb.core.USBError("x", errno=16), bc.CardError)):
+            claimed.side_effect = err
+            try:
+                bc.connect()
+                check(f"Windows {what}: Meldung", False)
+            except bc.CardError as e:
+                check(f"Windows {what}: Meldung", type(e) is want)
 
 
 # ---- Kartenabbild

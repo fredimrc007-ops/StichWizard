@@ -88,13 +88,31 @@ check("Unbekannte Karte: gesichert, aber keine falschen Muster",
       "nicht bekannt" in dlg.title.text() and dlg.list.count() == 0 and
       not dlg.restore_btn.isEnabled())
 
+# Box noch nicht freigegeben: Anleitung für diesen Computer
+def locked():
+    raise brothercard.AccessError("Kein Zugriff auf die Kartenbox.")
+real_connect, brothercard.connect = brothercard.connect, locked
+from PySide6.QtCore import QTimer
+def help_shown():
+    m = app.activeModalWidget()
+    m.grab().save(os.path.join(OUT, "karte-freigabe.png"))
+    next(b for b in m.buttons() if "kopieren" in b.text()).click()
+QTimer.singleShot(300, help_shown)
+app.clipboard().clear()
+dlg.read()
+check("Ohne Freigabe: Anleitung, Befehl in der Zwischenablage",
+      app.clipboard().text() == carddialog.UDEV_COMMAND)
+brothercard.connect = real_connect
+win = carddialog.setup_text("win32")
+check("Anleitung für Windows nennt Treiber und Geräte-ID",
+      "WinUSB" in win[0] and "04F9 2100" in win[0] and win[3] == carddialog.ZADIG)
+
 # Rückfrage mit Vorschaubild
 def look():
     m = app.activeModalWidget()
     m.grab().save(os.path.join(OUT, "karte-frage.png"))
     asked.append(not m.iconPixmap().isNull())
     m.reject()
-from PySide6.QtCore import QTimer
 QTimer.singleShot(200, look)
 check("Rückfrage zeigt das Muster, Schließen schreibt nicht",
       real_confirm(dlg, "Die ganze Karte löschen?", w.doc) is False and asked[-1] is True)
