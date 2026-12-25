@@ -166,9 +166,19 @@ SATIN_UNDERLAYS = [("Automatisch (nach Breite)", "auto"), ("Keine", "none"),
 
 
 def underlay_flags(mode, width, kind="satin"):
-    """(mittellinie, kontur, zickzack) für eine Unterlagen-Einstellung."""
+    """(mittellinie, kontur, zickzack) für eine Unterlagen-Einstellung.
+    Nach Breite abgestuft wie »Auto Underlay« in Wilcom/Hatch: "auto" (fester Stoff), dazu die
+    Stoffart-Stufen "stretch" (Jersey, Piqué, Kappe: früher Kontur und Zickzack), "loft"
+    (Frottee, Fleece: schon schmale Säulen mit kräftiger Unterlage, damit sie nicht im Flor
+    versinken) und "light" (Leder: möglichst wenig zusätzliche Einstiche)."""
     if mode == "auto":
         return True, width > 5, width > 2.5 and kind == "satin"
+    if mode == "stretch":
+        return True, width > 2.5, width > 2.0 and kind == "satin"
+    if mode == "loft":
+        return True, width > 1.8, width > 1.5 and kind == "satin"
+    if mode == "light":
+        return True, False, width > 4.0 and kind == "satin"
     if mode == "none":
         return False, False, False
     return ("center" in mode or mode == "all", "contour" in mode or mode == "all",
@@ -379,7 +389,7 @@ def corner_rails(coords, width, closed=False):
 
 
 def satin_corner_line(coords, width=3.0, spacing=0.4, closed=False, underlay=True,
-                      pull=0.0):
+                      pull=0.0, ul_mode="auto"):
     """Satinlinie mit sauberen Ecken: an spitzen Ecken laufen die Stiche als Fächer um die
     Ecke, innen werden sie verkürzt (keine Garnhäufung, kein Loch außen). None = keine Ecke."""
     rails = corner_rails(coords, width, closed)
@@ -387,6 +397,7 @@ def satin_corner_line(coords, width=3.0, spacing=0.4, closed=False, underlay=Tru
         return None
     ra, rb, rungs = rails
     ul = underlay and width >= 1.2
-    return satin_stitches(ra, rb, rungs, spacing=spacing, pull=pull, center_walk=ul,
-                          zigzag_underlay=ul and width > 2.5, contour=ul and width > 5,
+    cw, co, zz = underlay_flags(ul_mode, width) if ul else (False, False, False)
+    return satin_stitches(ra, rb, rungs, spacing=spacing, pull=pull, center_walk=cw,
+                          zigzag_underlay=zz, contour=co,
                           short_inset=0.3, short_dist=0.3, back=ul and not closed)

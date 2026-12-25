@@ -18,7 +18,8 @@ GUI-Regressionstests (laufen ohne sichtbares Fenster, mit eigenen Einstellungen)
       quilt_gui.py (1.28: Quiltblock- und Stammbaum-Assistent),
       malen_gui.py (1.29: Mal-Atelier, Druck-Applikation, Druckvorlage),
       sketch_gui.py (1.30: Skizzenstich, Sketch-Werkzeug, Stich-Editor),
-      senden_gui.py (1.31: Simulationsvideo, An Maschine senden, USB-Erkennung) usw.
+      senden_gui.py (1.31: Simulationsvideo, An Maschine senden, USB-Erkennung),
+      karte_gui.py (1.34: Brother-Karte, mit nachgebauter Kartenbox aus brotherbox.py) usw.
 
 Beispieldateien kommen aus »~/Nextcloud/04 Hobby & Werkstatt/Sticken« (nur lesend, anderer Ordner
 per STICK_TESTDATA=…). Fehlt dort das Hafnerei-Projekt, legen die Tests im Testordner ein Ersatzprojekt

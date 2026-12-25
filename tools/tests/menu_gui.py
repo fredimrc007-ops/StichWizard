@@ -44,6 +44,7 @@ for act, tab in ((w.a_templates, "Erstellen"), (w.a_library, "Erstellen"),
                  (w.a_quilt, "Verzieren"), (w.a_family, "Verzieren"),
                  (w.a_paint, "Verzieren"), (w.a_stitchedit, "Optimieren"),
                  (w.tool_actions["sketch"], "Verzieren"), (w.a_send, "Export"),
+                 (w.a_card, "Start"),
                  (w.a_video, "Export")):
     check(f"{act.iconText().replace(chr(10), ' ')} genau in »{tab}«", where(act) == [tab])
 check("Simulator im Reiter Optimieren", where(w.a_sim) == ["Optimieren"])

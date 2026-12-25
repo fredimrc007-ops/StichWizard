@@ -1086,6 +1086,15 @@ def _draw(name, p, c, accent):
         for i, (x, y) in enumerate(pts):
             p.setBrush(accent if i == 2 else QColor("#FFFFFF"))
             p.drawEllipse(QPointF(x, y), 2.2 if i == 2 else 1.5, 2.2 if i == 2 else 1.5)
+    elif name == "card":
+        # Speicherkarte mit Kontakten und kleinem Stern
+        p.drawPolygon(QPolygonF([QPointF(4, 3), QPointF(16, 3), QPointF(20, 7), QPointF(20, 21),
+                                 QPointF(4, 21)]))
+        for x in (7, 10, 13):
+            p.drawLine(QPointF(x, 5.5), QPointF(x, 8.5))
+        p.setPen(QPen(accent, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        for dx, dy in ((3.5, 0), (1.8, 3), (1.8, -3)):
+            p.drawLine(QPointF(12 - dx, 15 - dy), QPointF(12 + dx, 15 + dy))
     elif name == "usb":
         # USB-Stick mit Pfeil zur Maschine
         p.drawRoundedRect(QRectF(5, 9, 11, 12), 2, 2)

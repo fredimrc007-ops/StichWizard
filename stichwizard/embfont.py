@@ -187,10 +187,30 @@ def _rails(e, P):
     return a, b, rr in (None, "", "automatic")
 
 
-def _satin_args(e, cfg):
-    return dict(spacing=cfg["density"] or e["sp"], pull=e["pc"] + cfg["pull"],
-                pull_pct=e.get("pp", 0.0), center_walk=e["cw"], contour=e["co"],
-                zigzag_underlay=e["zu"] and cfg["underlay"], underlay_inset=e["in"],
+def _width(a, b):
+    """Mittlere Breite einer Satinsäule aus ihren Schienen (mm)."""
+    if not a or not b:
+        return 0.0
+    n = max(2, min(len(a), len(b), 12))
+    pa = [a[round(i * (len(a) - 1) / (n - 1))] for i in range(n)]
+    pb = [b[round(i * (len(b) - 1) / (n - 1))] for i in range(n)]
+    ws = sorted(math.hypot(p[0] - q[0], p[1] - q[1]) for p, q in zip(pa, pb))
+    return ws[len(ws) // 2]
+
+
+def _satin_args(e, cfg, a=None, b=None):
+    """Satin-Einstellungen eines Schrift-Elements. Die Stoffart (cfg["fabric"]) passt wie bei
+    Formen Dichte und Zugausgleich an und verstärkt die Unterlage nach Säulenbreite – die
+    Unterlage des Schriftgestalters wird dabei nie schwächer."""
+    fab = cfg.get("fabric") or {}
+    spacing = engine.fabric_spacing(cfg["density"] or e["sp"], fab)
+    cw, co, zu = e["cw"], e["co"], e["zu"]
+    if fab.get("satin_ul") and cfg["underlay"] and fab["satin_ul"] != "light" and a and b:
+        fc, fo, fz = satin.underlay_flags(fab["satin_ul"], _width(a, b), e.get("k", "satin"))
+        cw, co, zu = cw or fc, co or fo, zu or fz
+    return dict(spacing=spacing, pull=e["pc"] + cfg["pull"] + fab.get("pull", 0.0),
+                pull_pct=e.get("pp", 0.0), center_walk=cw, contour=co,
+                zigzag_underlay=zu and cfg["underlay"], underlay_inset=e["in"],
                 underlay_spacing=e["us"], max_len=e["mx"], kind=e.get("k", "satin"),
                 short_inset=e.get("si", 15.0) / 100.0, short_dist=e.get("sd", 0.25))
 
@@ -219,7 +239,7 @@ def _el_stitches(e, P, cfg):
     if t == "satin":
         a, b, auto = _rails(e, P)
         rungs = [getattr(P, "plain", P)(r) for r in e["r"]]
-        return [satin.satin_stitches(a, b, rungs, align=auto, **_satin_args(e, cfg))]
+        return [satin.satin_stitches(a, b, rungs, align=auto, **_satin_args(e, cfg, a, b))]
     if t == "ripple":
         r = _ripple(e, P)
         return [r] if len(r) >= 2 else []
@@ -238,6 +258,8 @@ def _el_stitches(e, P, cfg):
                 "angle": e["an"], "density": e["rs"], "stitch_len": e["ml"],
                 "underlay": e["ul"] and cfg["underlay"], "pull": max(0.1, e.get("pc", 0.0)),
                 "size": e.get("ps", 3.0)}
+        if cfg.get("fabric"):             # Stoffart wie bei Formen (Dichte, Zug, Unterlage)
+            fill, _ = engine.fabric_adjust(fill, {}, cfg["fabric_key"])
         if m == "cross":
             # Kästchengröße wächst mit der Schrift; Raster an der Ecke der Form ausrichten,
             # damit die Kreuze genau auf den »Pixeln« der Schrift sitzen
@@ -293,7 +315,7 @@ def _units(e, P, cfg):
     if t == "satin":
         a, b, auto = _rails(e, P)
         rungs = [getattr(P, "plain", P)(r) for r in e["r"]]
-        args = dict(_satin_args(e, cfg), align=auto)
+        args = dict(_satin_args(e, cfg, a, b), align=auto)
         fwd = satin.satin_stitches(a, b, rungs, **args)
         rev = satin.satin_stitches(a[::-1], b[::-1], rungs, **args)
         if len(fwd) < 2:
@@ -541,14 +563,15 @@ def _glyph_mappers(placed, xfs, font, letters, envelope):
 @functools.lru_cache(maxsize=64)
 def render(fid, text, size, letter_spacing=0.0, arc=0.0, density=0.0, pull=0.0,
            underlay=True, color=None, path=None, path_align="center", path_flip=False,
-           envelope=None, letters=(), reverse=False):
+           envelope=None, letters=(), reverse=False, fabric="standard"):
     """Text in Stickschrift -> (blöcke [(farbe, stiche)], umriss) zentriert im Ursprung.
     path: Tupel von Punkten (mm) – Text entlang dieses Pfads, dann ohne Zentrieren.
     size: Höhe der Großbuchstaben in mm. Farbe None = Objektfarbe (einfarbige Schriften);
     mehrfarbige Schriften behalten ihre Originalfarben. Ergebnis ist zwischengespeichert –
     nicht verändern. envelope: (art, stärke) Hüllform; letters: ((index, dx, dy, drehung,
     größe%), …) einzeln verschobene Buchstaben. reverse: Buchstaben von hinten nach vorn sticken
-    (jeder Buchstabe selbst bleibt, wie er ist) – wenn die Nadel vom Textende her kommt."""
+    (jeder Buchstabe selbst bleibt, wie er ist) – wenn die Nadel vom Textende her kommt.
+    fabric: Stoffart (engine.FABRIC_PROFILES) – Dichte, Zugausgleich und Unterlage passend."""
     font = load(fid)
     s = size / font["size"]
     if path:
@@ -556,7 +579,10 @@ def render(fid, text, size, letter_spacing=0.0, arc=0.0, density=0.0, pull=0.0,
     placed = layout(font, text, letter_spacing / max(s, 1e-6))
     xfs = _glyph_xform(placed, font, s, arc, path, path_align, path_flip)
     single = len(font["colors"]) <= 1
-    cfg = {"density": density, "pull": pull, "underlay": underlay}
+    fab = engine.FABRIC_PROFILES.get(fabric)
+    cfg = {"density": density, "pull": pull, "underlay": underlay,
+           "fabric": fab if fab is not None and fabric != "standard" else None,
+           "fabric_key": fabric}
     shapes, groups = [], []          # groups: [(farbe, einheiten)] in Stickreihenfolge
     mappers = _glyph_mappers(placed, xfs, font, letters, envelope)
     for (name, gx, gy), xf, P in zip(placed, xfs, mappers):

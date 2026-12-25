@@ -34,9 +34,9 @@ FILL_MOTIFS = [("Herz", "heart"), ("Stern", "star"), ("Kreis", "circle"), ("Raut
                ("Blume", "flower")]
 # Welche Felder bei welcher Füllart sinnvoll sind
 FILL_FIELDS = {
-    "tatami": {"angle", "density", "len", "pattern", "underlay", "ulfirst", "pull"},
-    "satin": {"angle", "density", "underlay", "ulfirst", "pull"},
-    "wave": {"angle", "density", "size", "underlay", "ulfirst", "pull"},
+    "tatami": {"angle", "angauto", "density", "len", "pattern", "underlay", "ulfirst", "pull"},
+    "satin": {"angle", "angauto", "density", "underlay", "ulfirst", "pull"},
+    "wave": {"angle", "angauto", "density", "size", "underlay", "ulfirst", "pull"},
     "guided": {"density", "len", "pattern", "underlay", "ulfirst", "pull", "guide"},
     "contour": {"density", "underlay", "pull"},
     "cross": {"angle", "size"},
@@ -546,6 +546,12 @@ class PropertiesPanel(QScrollArea):
         self.f_satintype = QComboBox()
         for label, key in SATIN_TYPES:
             self.f_satintype.addItem(label, key)
+        self.f_angauto = QCheckBox("Winkel je Teil automatisch")
+        self.f_angauto.setToolTip(
+            "Jedes Teil dieser Form wird entlang seiner Längsachse gefüllt –\n"
+            "z. B. Blütenblätter, Blätter oder Balken jeweils in ihrer Richtung\n"
+            "(wie ein Digitalisierer sie von Hand ausrichten würde).\n"
+            "Fast runde Teile behalten den eingestellten Stichwinkel.")
         self.f_underlay = QCheckBox("Unterlage sticken")
         self.f_ulfirst = QCheckBox("Unterlage zuerst für alle Teile")
         self.f_ulfirst.setToolTip(
@@ -618,6 +624,7 @@ class PropertiesPanel(QScrollArea):
         self.c_fill.form.addRow("", self.f_tsym)
         self.c_fill.form.addRow("Satinart", self.f_satintype)
         self.c_fill.form.addRow("Stichwinkel", self.f_angle)
+        self.c_fill.form.addRow("", self.f_angauto)
         self.c_fill.form.addRow("Reihenabstand", self.f_density)
         self.c_fill.form.addRow("Stichlänge", self.f_len)
         self.c_fill.form.addRow("Zugausgleich", self.f_pull)
@@ -756,6 +763,12 @@ class PropertiesPanel(QScrollArea):
 
         # Stickdatei-Farben
         self.c_blocks = Card("Farben der Stickdatei")
+        self.s_restitch = QCheckBox("Stiche beim Skalieren neu verteilen")
+        self.s_restitch.setToolTip(
+            "Wie in Profi-Programmen: Wird die Stickdatei größer oder kleiner gemacht, bleiben "
+            "Dichte und Stichlänge gleich – Satin und Füllungen bekommen passend mehr bzw. weniger "
+            "Reihen, lange Stiche werden geteilt. Aus = Stiche nur strecken (wie die Datei ist).")
+        self.c_blocks.form.addRow(self.s_restitch)
         self.blocks_box = QVBoxLayout()
         self.c_blocks.form.addRow(self.blocks_box)
         self.v.addWidget(self.c_blocks)
@@ -829,10 +842,11 @@ class PropertiesPanel(QScrollArea):
             w.currentIndexChanged.connect(self._edited)
         self.smooth.valueChanged.connect(self._edited)
         self.trim_after.currentIndexChanged.connect(self._edited)
-        for w in (self.t_bold, self.t_italic, self.f_underlay, self.f_ulfirst, self.f_grev,
+        for w in (self.t_bold, self.t_italic, self.f_underlay, self.f_ulfirst, self.f_angauto,
+                  self.f_grev,
                   self.t_pflip, self.f_splitrand, self.b_corners, self.x_ulcontour,
                   self.x_tieforce, self.f_tsym, self.x_ulauto, self.x_autosp, self.x_puff,
-                  self.b_alt, self.b_mtriple, self.f_knock, self.t_autosatin):
+                  self.b_alt, self.b_mtriple, self.f_knock, self.t_autosatin, self.s_restitch):
             w.toggled.connect(self._edited)
         for b in self.f_gextra:
             b.colorChanged.connect(self._edited_now)
@@ -1037,6 +1051,7 @@ class PropertiesPanel(QScrollArea):
         self.f_tsym.setChecked(bool(f.get("tartan_symmetric", True)))
         self.f_satintype.setCurrentIndex(max(0, self.f_satintype.findData(f.get("satin_type", "satin"))))
         self.f_angle.setValue(f["angle"])
+        self.f_angauto.setChecked(bool(f.get("angle_auto", False)))
         self.f_density.setValue(f["density"])
         self.f_len.setValue(f["stitch_len"])
         self.f_size.setValue(f["size"])
@@ -1115,6 +1130,7 @@ class PropertiesPanel(QScrollArea):
         self.b_corners.setChecked(bool(b.get("corners", False)))
         self._show_fine(obj)
         if kind == "stitches":
+            self.s_restitch.setChecked(bool(getattr(obj, "restitch", True)))
             self._fill_blocks()
         self._loading = False
 
@@ -1220,7 +1236,8 @@ class PropertiesPanel(QScrollArea):
         """Blendet nur die Felder ein, die zur gewählten Füllart passen."""
         fields = FILL_FIELDS.get(kind, set())
         form = self.c_fill.form
-        for name, widget in (("angle", self.f_angle), ("density", self.f_density),
+        for name, widget in (("angle", self.f_angle), ("angauto", self.f_angauto),
+                             ("density", self.f_density),
                              ("len", self.f_len), ("pattern", self.f_pattern),
                              ("size", self.f_size), ("pull", self.f_pull),
                              ("underlay", self.f_underlay), ("ulfirst", self.f_ulfirst),
@@ -1395,6 +1412,8 @@ class PropertiesPanel(QScrollArea):
         if changed("rot"):
             o.rot = self.rot.value() % 360
         o.trim_after = self.trim_after.currentData() or "auto"
+        if o.kind == "stitches":
+            o.restitch = self.s_restitch.isChecked()
         if o.kind in ("shape", "line") and self.smooth.value() != o.smooth:
             o.smooth = self.smooth.value()
         if o.kind == "text":
@@ -1438,6 +1457,7 @@ class PropertiesPanel(QScrollArea):
                           angle=self.f_angle.value(), density=self.f_density.value(),
                           stitch_len=self.f_len.value(), underlay=self.f_underlay.isChecked(),
                           underlay_first=self.f_ulfirst.isChecked(),
+                          angle_auto=self.f_angauto.isChecked(),
                           pull=self.f_pull.value(), size=self.f_size.value(),
                           color2=self.f_color2.color, gradient_reverse=self.f_grev.isChecked(),
                           knockout=self.f_knock.isChecked())

@@ -15,6 +15,7 @@ from .threads import HOOPS
 DEFAULT_FILL = {"type": "tatami", "color": "#E53935", "angle": 45.0, "density": 0.4,
                 "stitch_len": 3.5, "underlay": True, "pull": 0.15,
                 "underlay_first": False,  # Unterlage aller Teile vor dem Deckstich
+                "angle_auto": False,     # Stichwinkel je Teil entlang seiner Längsachse
                 "color2": "#1E88E5",      # zweite Farbe (Farbverlauf)
                 "gradient_reverse": False,
                 "satin_type": "satin",    # Säulen-Satin: satin | zigzag | estitch
@@ -93,6 +94,7 @@ class EmbObject:
         self.closed = False
         self.text = dict(DEFAULT_TEXT)
         self.blocks = []          # nur kind == "stitches"
+        self.restitch = True      # Stickdatei: beim Skalieren Stiche neu verteilen (Dichte halten)
         self.cross = None         # nur kind == "cross": Kreuzstich-Raster (crossstitch.py)
         self.image = None         # nur kind == "print": Bild als PNG (base64, printapp.py)
         self.smooth = 0           # Kurvenglättung (Formen/Linien)
@@ -120,7 +122,7 @@ class EmbObject:
     # ----------------------------------------------------------- Persistenz
     FIELDS = ("id", "kind", "name", "x", "y", "rot", "sx", "sy", "fill", "border",
               "geom_wkt", "points", "closed", "text", "blocks", "smooth", "curve", "ptypes", "trim_after",
-              "visible", "group", "locked", "layer", "cross", "image")
+              "visible", "group", "locked", "layer", "cross", "image", "restitch")
 
     def to_dict(self):
         return {k: copy.deepcopy(getattr(self, k)) for k in self.FIELDS}
@@ -293,7 +295,7 @@ class EmbObject:
     def _stitch_key(self):
         base = [self.kind, self.sx, self.sy, self.rot]
         if self.kind == "stitches":
-            return json.dumps(base + [id(self.blocks), len(self.blocks)])
+            return json.dumps(base + [id(self.blocks), len(self.blocks), self.restitch])
         if self.kind == "cross":           # Daten werden beim Bearbeiten immer neu gesetzt
             return json.dumps(base + [id(self.cross), len(self.cross["cells"]),
                                       len(self.cross["back"]), self.cross.get("passes", 1),
@@ -325,7 +327,7 @@ class EmbObject:
                               t.get("arc", 0.0), t.get("emb_density", 0.0), t.get("emb_pull", 0.0),
                               bool(self.fill.get("underlay", True)), None, path,
                               t.get("path_align", "center"), bool(t.get("path_flip", False)),
-                              *self._text_fx(), reverse=reverse)
+                              *self._text_fx(), reverse=reverse, fabric=engine.FABRIC)
 
     def _emb_choose(self, size, path_scale, xf):
         """Stickschrift: Buchstaben vorwärts oder rückwärts – je nachdem, was mit dem automatischen
@@ -434,10 +436,7 @@ class EmbObject:
             c, s = math.cos(math.radians(self.rot)), math.sin(math.radians(self.rot))
             out = []
             for i, b in enumerate(self.blocks):
-                pts = []
-                for x, y, f in b["stitches"]:
-                    x, y = x * self.sx, y * self.sy
-                    pts.append((x * c - y * s, x * s + y * c, f))
+                pts = [(x * c - y * s, x * s + y * c, f) for x, y, f in self.scaled_stitches(b)]
                 out.append((("block", i), pts))
             return out
         if self.kind == "satin":
@@ -555,6 +554,26 @@ class EmbObject:
             if sts:
                 res.append((("border",), engine.finish(sts)))
         return res
+
+    def scaled_stitches(self, block):
+        """Stiche eines Farbblocks einer Stickdatei in der eingestellten Größe (ohne Drehung).
+        Mit »restitch« werden Satin, Füllung und Steppstiche dabei neu verteilt, sodass Dichte
+        und Stichlänge in Millimetern gleich bleiben – sonst nur gestreckt."""
+        if self.restitch:
+            from .restitch import rescale_stitches
+            return rescale_stitches(block["stitches"], self.sx, self.sy)
+        return [(x * self.sx, y * self.sy, f) for x, y, f in block["stitches"]]
+
+    def bake_scale(self):
+        """Stickdatei: aktuelle Größe fest in die Stiche übernehmen (sx = sy = 1). Nötig, bevor
+        einzelne Stiche/Sprünge per Index bearbeitet werden, weil das Neuverteilen die Zahl
+        der Stiche ändert."""
+        if self.kind != "stitches" or (self.sx == 1.0 and self.sy == 1.0):
+            return
+        self.blocks = [{**b, "stitches": [[x, y, f] for x, y, f in self.scaled_stitches(b)]}
+                       for b in self.blocks]
+        self.sx = self.sy = 1.0
+        self._gkey = self._skey = self._okey = None
 
     def _joined(self, role):
         """Automatischer Ein-/Ausstieg des Blocks (»fill« oder »border«) im Objektrahmen."""

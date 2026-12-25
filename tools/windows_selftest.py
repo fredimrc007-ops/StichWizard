@@ -53,6 +53,13 @@ print("Export PES:", os.path.getsize(path), "Bytes, wieder eingelesen:",
 app.processEvents()
 w.grab().save(os.path.join(out, "windows_test.png"))
 print("Screenshot gespeichert")
+from stichwizard import brothercard, carddialog, machinesend  # noqa: E402
+if sys.platform == "win32":
+    import libusb_package  # noqa: E402
+    print("libusb für die Kartenbox geladen:", libusb_package.get_libusb1_backend() is not None)
+card = machinesend.card_design(w.doc)
+print("Brother-Karte:", len(card.indexes), "Farben, Kartenbox:", brothercard.find_device() or "nicht da")
+carddialog.CardDialog(w, w.doc, False, w._progress, out).grab()
 w.dirty = False
 if len(sys.argv) > 2 and sys.argv[2] == "serve":
     print("Warte auf KI-Befehle …", flush=True)
