@@ -8,10 +8,11 @@ import struct
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "stichwizard"))
-import brothercard as bc
-import brotherimage as bi
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 import pyembroidery as pe
+from brotherbox import FakeBox, template
+from stichwizard import brothercard as bc
+from stichwizard import brotherimage as bi
 
 ok = []
 
@@ -19,80 +20,6 @@ ok = []
 def check(name, cond):
     ok.append(bool(cond))
     print("✓" if cond else "✗", name)
-
-
-class FakeBox:
-    """Spiegelt die Karte hinter ihrem Ende; antwortet nur nach richtiger Freigabe."""
-
-    def __init__(self, card, empty=False, limit=None, stall=False):
-        self.card, self.empty, self.limit, self.stall = card, empty, limit, stall
-        self.key, self.known = random.randbytes(4), True      # jede Box hat eigene Schlüssel
-        self.queue, self.allowed, self.log, self.h = b"", False, [], b""
-        self.at = self.left = 0             # laufender Schreibbefehl
-        self.break_after = None             # Bytes, nach denen das Schreiben abreißt
-        self.erased = 0
-
-    def control(self, kind, req, value, index, data, timeout):
-        self.log.append((kind, req))
-        assert self.left == 0, "Befehl mitten im Schreiben"
-        if (kind, req) == (0xC0, bc.ERASE):
-            self.card, self.erased = b"\xff" * len(self.card), self.erased + 1
-            return b"\xff"
-        if (kind, req) == (0x40, bc.WRITE):
-            assert self.allowed, "Schreiben ohne Freigabe"
-            self.allowed = False
-            self.at, self.left = struct.unpack("<II", data)
-            return data
-        if kind == 0xC0:
-            if req == bc.HASH:
-                self.h = random.randbytes(4)
-                return self.h
-            if req == bc.CHALLENGE:
-                self.allowed = (value, index) == bc.challenge(self.h, self.key)
-                if not self.allowed:
-                    raise OSError(71, "Protocol error")
-                return b"\xff"
-            if req == bc.IDENT:
-                return bc.ident_reply(self.key, value, index) if self.known else random.randbytes(4)
-            return {bc.STATUS: b"\x01", bc.VERSION: b"\xff\xff" if self.empty else b"\x04\x23",
-                    bc.STATE: b"\xff"}[req]
-        a, n = struct.unpack("<II", data)
-        if req == bc.INIT:
-            self.queue = bytes(n)
-        elif self.allowed and (self.limit is None or a < self.limit):
-            self.queue = bytes(self.card[(a + i) % len(self.card)] for i in range(n))
-            self.allowed = False
-        return data
-
-    def bulk_in(self, n, timeout):
-        if self.stall and not self.queue:
-            raise OSError(32, "Broken pipe")
-        out, self.queue = self.queue[:n], self.queue[n:]
-        return out
-
-    def bulk_out(self, part, timeout):
-        assert len(part) <= 16 and len(part) <= self.left
-        if self.break_after is not None:
-            self.break_after -= len(part)
-            if self.break_after < 0:
-                self.left = 0
-                raise OSError(19, "No such device")
-        old = self.card[self.at:self.at + len(part)]
-        # Flash: ein Bit geht beim Schreiben nur von 1 nach 0
-        self.card = (self.card[:self.at] + bytes(a & b for a, b in zip(old, part)) +
-                     self.card[self.at + len(part):])
-        self.at, self.left = self.at + len(part), self.left - len(part)
-        return len(part)
-
-    def clear_in(self):
-        pass
-
-    def clear_out(self):
-        pass
-
-    def close(self):
-        pass
-
 
 rnd = random.Random(1)
 card = rnd.randbytes(100000) + b"\xff" * (131072 - 100000)
@@ -165,55 +92,6 @@ check("Antwort der Box kommt aus dem Puffer an (Abfrage und Daten)",
 
 
 # ---- Kartenabbild
-def template(size=524288):
-    """Nachgebaute Karte im Aufbau von PE-DESIGN LE: gleiche Zeiger, erfundene Tabellen, leeres
-    Muster mit zwei Farben."""
-    n, d = 2, bytearray(b"\xff" * size)
-
-    def put(o, *parts):
-        for x in parts:
-            x = bi.pack(x) if isinstance(x, int) else x
-            d[o:o + len(x)] = x
-            o += len(x)
-        return o
-    put(0, b"Copyright by brother industries ltd.")
-    put(0xC0, b"brother_sewing")
-    put(0xF0, b"2000/01/01 date")
-    a = 0x4100                              # Zeiger, neun freie Bytes, sechs Zeiger
-    q = a + 12 + 18 + 6                     # ab hier je Farbe ein Byte
-    zeros = q + 3
-    s = zeros + n
-    lists = s + 9                           # drei Zeiger auf je zwei Bytes
-    info = lists + 9 + 4                    # Zahl der Muster, Zeiger auf die Farbliste
-    colors = info + 1 + 12 + 9 + 2
-    end = colors + n
-    table = end + len(bi.END_MARK)
-    pics = table + 3 * (n + 2)
-    block = pics + bi.THUMB * (n + 1)
-    put(bi.BASE, a)
-    put(0x4018, s + 6)
-    put(a, info, b"\xff" * 9, q, zeros, s, s + 3, q, s, b"\xff" * 6)
-    put(q, table + 3, bytes(n), b"\x06\x26\x00", table, b"\x00\x06\x26")
-    put(lists, s, info, zeros, bytes(4))
-    put(info, b"\x01", bytes(12), b"\xff" * 3, colors - 2, colors, bytes(2), b"\x05\x06",
-        bi.END_MARK)
-    put(table, *[pics + bi.THUMB * i for i in range(n + 1)], block)
-    put(pics, bytes(bi.THUMB * (n + 1)))
-    stitches = bytes.fromhex("9000 9000 0a0a feb002 7676 ff")
-    tail = put(block, bytes(4), b"\xf0", struct.pack("<HHHH", 10, 10, 0x1E0, 0x1B0), stitches)
-    labels, rgb = tail + 21, tail + 21 + bi.LABEL * n
-    codes = rgb + 3 + 3 * n
-    put(tail, tail + 18, labels, rgb, rgb + 3, bytes((0x30, 0, 0x18, 0, 0, 0)), labels,
-        bytes(72) + b"\x5a" * 72, bytes(72) + b"\x5a" * 72, rgb + 3, bytes(3 * n), codes + 3,
-        b"\x0d\x84\x03" * n)
-    for o, x in ((0xA1, end), (0x157, info), (0x165, info + 13), (0x187, info), (0x18B, info),
-                 (0x192, tail), (0x196, codes), (0x1000, table + 3 * (n + 1)),
-                 (0x1045, 0x1077), (0x1048, 0x1073)):
-        put(o, x)
-    d[0x1077], d[0x1073] = n - 1, 6
-    return bytes(d)
-
-
 def pes(n, big=300, start=(50, 20)):
     p = pe.EmbPattern()
     for k in range(n):
@@ -257,6 +135,51 @@ try:
     check("Leere Karte ist keine Vorlage", False)
 except bi.ImageError:
     check("Leere Karte ist keine Vorlage", True)
+
+# ---- Karte lesen: Muster mit Farben, auch mehrere (Aufbau von PED-Basic)
+def several(designs):
+    """Kleinste Karte mit mehreren Mustern: nur die Zeiger, die zum Lesen nötig sind."""
+    d = bytearray(b"\xff" * 131072)
+    d[0x100:0x10E] = b"brother_sewing"
+    lists = b"".join(bytes(x.indexes) for x in designs)
+    d[0x4000] = len(designs)
+    d[0x4010:0x4010 + len(lists)] = lists
+    marks = 0x4010 + len(lists)
+    d[marks:marks + 9] = bi.END_MARK
+    d[0x1100:0x1100 + len(designs)] = bytes(len(x.indexes) - 1 for x in designs)
+    for o, a in ((0x157, 0x4000), (0xA1, marks), (0x1045, 0x1100), (0x1000, 0x5000)):
+        d[o:o + 3] = bi.pack(a)
+    at = 0x5000 + 3 * len(designs)
+    for i, x in enumerate(designs):
+        d[0x5000 + 3 * i:0x5003 + 3 * i] = bi.pack(at)
+        block = (b"\0\0\0\0\xf0" + struct.pack("<HHHH", x.width, x.height, 0x1E0, 0x1B0) +
+                 x.stitches)
+        d[at:at + len(block)] = block
+        at += len(block)
+    return bytes(d)
+
+
+three = [bi.read_design(pes(n)) for n in (2, 1, 5)]
+found = bi.card_designs(several(three))
+check("Karte mit drei Mustern: Stiche und Farblisten richtig zugeordnet",
+      [(x.width, x.height, x.stitches, bytes(x.indexes)) for x in found] ==
+      [(x.width, x.height, x.stitches, bytes(x.indexes)) for x in three])
+one = bi.build(tpl, three[2], "2026/01/02")
+check("Karte mit einem Muster: genaue Farben", bi.card_designs(one)[0].rgb == three[2].rgb)
+parts = bi.blocks(three[2])
+pts = [(x, y) for _, steps in parts for art, x, y in steps if art == "stich"]
+check("Muster mittig, je Farbe ein Teil", len(parts) == 5 and
+      abs(min(p[0] for p in pts) + max(p[0] for p in pts)) < 1e-6 and
+      abs(min(p[1] for p in pts) + max(p[1] for p in pts)) < 1e-6)
+broken = bytearray(several(three))
+broken[0x5000:0x5003] = b"\x00\x00\x7f"                 # Zeiger hinter das Kartenende
+for name, bad in (("Unbekannte Karte", rnd.randbytes(131072)), ("Kaputte Karte", bytes(broken)),
+                  ("Zu kurze Datei", b"brother")):
+    try:
+        bi.card_designs(bad)
+        check(f"{name}: Meldung statt falscher Muster", False)
+    except bi.ImageError:
+        check(f"{name}: Meldung statt falscher Muster", True)
 
 # ---- Schreiben
 design = bi.read_design(pes(3))

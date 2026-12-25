@@ -354,6 +354,10 @@ Stickdateien …</i> kommen fertige Dateien aus der Sammlung gleich mit auf Stic
 Maschine senden</i> das Ziel <i>Brother-Kartenbox</i> wählen. Die ganze Karte wird gesichert,
 gelöscht, mit dem einen Design beschrieben und geprüft. Beim ersten Mal muss eine mit PE-DESIGN
 beschriebene Karte (ein Muster) stecken, sie dient als Vorlage.</li>
+<li><i>Start › Brother-Karte</i>: dieselbe Karte auslesen und alle Muster darauf mit Vorschaubild
+ansehen, öffnen, ins Design einfügen oder als PES speichern. Von hier lässt sich die Karte auch
+mit dem aktuellen Design oder einer Stickdatei neu beschreiben. Jede ausgelesene Karte wird
+gesichert und kann später zurückgeschrieben werden.</li>
 <li><i>Export › Simulationsvideo</i>: MP4-Video, wie das Design entsteht – zum Zeigen oder
 Teilen (benötigt ffmpeg).</li>
 </ul>

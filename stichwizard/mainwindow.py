@@ -456,6 +456,9 @@ class MainWindow(QMainWindow):
         self.a_send = A("An Maschine\nsenden", "usb", self.send_to_machine,
                         tip="Design im Format der eingestellten Maschine direkt auf den "
                             "USB-Stick (wird erkannt) oder in einen gemerkten Ordner speichern")
+        self.a_card = A("Brother-\nKarte", "card", self.open_card,
+                        tip="Stickkarte in der alten Brother-Kartenbox auslesen, die Muster mit "
+                            "Vorschaubild ansehen und übernehmen, Karte neu beschreiben")
         self.a_video = A("Simulations-\nvideo", "video", self.export_sim_video,
                          tip="Video (MP4), wie das Design Stich für Stich entsteht – zum Zeigen "
                              "oder Teilen")
@@ -874,7 +877,8 @@ class MainWindow(QMainWindow):
 
         r.addTab(self._page([
             self._group("Datei", [B(self.a_new), B(self.a_open), B(self.a_save), B(self.a_saveas)]),
-            self._group("Importieren", [B(self.a_import), B(self.a_vector), B(self.a_browser)]),
+            self._group("Importieren", [B(self.a_import), B(self.a_vector), B(self.a_browser),
+                                        B(self.a_card)]),
             self._group("Bearbeiten", [B(self.a_undo), B(self.a_redo), B(self.a_dup), B(self.a_del)]),
             self._group("", [hoop_box]),       # Felder sind beschriftet – kein Gruppentitel
         ]), "Start")
@@ -4980,8 +4984,10 @@ class MainWindow(QMainWindow):
         self.settings.setValue("lastDir", os.path.dirname(path))
 
     def new_doc(self):
-        if not self.maybe_save():
-            return
+        if self.maybe_save():
+            self.reset_document()
+
+    def reset_document(self):
         self.doc = self._new_document()
         self.path = None
         self.undo_stack, self.redo_stack = [], []
@@ -5233,28 +5239,31 @@ class MainWindow(QMainWindow):
 
     def _send_to_box(self, ask=True):
         """Design auf die Karte in der alten Brother-Kartenbox schreiben (löscht sie vorher)."""
-        from . import machinesend
-        if ask:
-            box = QMessageBox(QMessageBox.Warning, APP, "Die ganze Karte löschen und mit diesem "
-                              "Design neu beschreiben?", parent=self)
-            box.setInformativeText("Der alte Inhalt wird vorher auf diesem Computer gesichert. "
-                                   "Box und Karte bitte erst abziehen, wenn alles fertig ist.")
-            yes = box.addButton("Karte löschen und beschreiben", QMessageBox.AcceptRole)
-            box.setDefaultButton(box.addButton("Abbrechen", QMessageBox.RejectRole))
-            box.exec()
-            if box.clickedButton() is not yes:
-                return None
-        try:
-            with self._progress("Karte wird gesichert …") as step:
-                backup = machinesend.send_to_box(self.doc, self.prefs.get("optimize_export"),
-                                                 lambda text, f: step(f, text))
-        except Exception as e:
-            QMessageBox.critical(self, APP, f"Die Karte wurde nicht richtig beschrieben:\n{e}")
-            return None
-        msg = "Karte beschrieben und geprüft. Sie kann jetzt entnommen werden."
-        self.lbl_tip.setText(msg)
-        self.statusBar().showMessage(msg + f" Sicherung: {backup}", 10000)
+        from . import carddialog
+        backup = carddialog.write(self, self.doc, self.prefs.get("optimize_export"),
+                                  self._progress, ask)
+        if backup:
+            msg = "Karte beschrieben und geprüft. Sie kann jetzt entnommen werden."
+            self.lbl_tip.setText(msg)
+            self.statusBar().showMessage(msg + f" Sicherung: {backup}", 10000)
         return backup
+
+    def open_card(self):
+        """Brother-Stickkarte: auslesen, Muster ansehen und übernehmen, Karte beschreiben."""
+        from .carddialog import CardDialog
+        dlg = CardDialog(self, self.doc, self.prefs.get("optimize_export"), self._progress,
+                         self._dir())
+        if not dlg.exec() or not dlg.chosen:
+            return
+        objs = [o.clone() for d in dlg.chosen for o in d.objects]
+        if dlg.action == "open":
+            if not self.maybe_save():
+                return
+            self.reset_document()
+            self._choose_hoop_for(objs[0])
+            self.apply_hoop()
+        self.center_group(objs)
+        self.add_objects(objs)
 
     def export_sim_video(self, path=None, opts=None):
         """Simulationsvideo (MP4) – ohne ffmpeg als Einzelbilder (PNG) in einen Ordner."""
@@ -5512,14 +5521,14 @@ class MainWindow(QMainWindow):
         self.lbl_tip.setText(f"{len(objs)} Objekt(e) nachgezeichnet. Feinschliff im Punkte-Werkzeug (N); "
                              "Stichart und Farbe rechts unter Eigenschaften.")
 
-    def _progress(self, text):
+    def _progress(self, text, parent=None):
         """Fortschrittsanzeige als Kontextmanager; liefert eine Rückruffunktion (0…1)."""
         from contextlib import contextmanager
         from PySide6.QtWidgets import QProgressDialog
 
         @contextmanager
         def cm():
-            dlg = QProgressDialog(text, None, 0, 100, self)
+            dlg = QProgressDialog(text, None, 0, 100, parent or self)
             dlg.setWindowTitle(APP)
             dlg.setWindowModality(Qt.WindowModal)
             dlg.setMinimumDuration(400)

@@ -43,7 +43,8 @@ def pack(a):
 
 # ----------------------------------------------------------------- Muster lesen
 def walk(d, i=0):
-    """Stichstrom ablaufen: liefert (art, x, y, position danach). art: stich, sprung, farbe, ende."""
+    """Stichstrom ablaufen: liefert (art, x, y, position danach).
+    art: stich, sprung, schnitt (Faden schneiden, dann springen), farbe, ende."""
     x = y = 0
     while True:
         if i + 1 >= len(d) and (i >= len(d) or d[i] != 0xFF):
@@ -55,12 +56,12 @@ def walk(d, i=0):
             i += 3
             yield "farbe", x, y, i
             continue
-        v, jump = [], False
+        v, flags = [], 0
         for _ in range(2):
             if i + 1 >= len(d):
                 raise ImageError("Das Muster hat kein Ende.")
             if d[i] & 0x80:
-                jump |= bool(d[i] & 0x30)
+                flags |= d[i] & 0x30
                 n = (d[i] & 0x0F) << 8 | d[i + 1]
                 v.append(n - 4096 if n > 2047 else n)
                 i += 2
@@ -68,7 +69,7 @@ def walk(d, i=0):
                 v.append(d[i] - 128 if d[i] > 63 else d[i])
                 i += 1
         x, y = x + v[0], y + v[1]
-        yield "sprung" if jump else "stich", x, y, i
+        yield "sprung" if flags & 0x10 else "schnitt" if flags else "stich", x, y, i
 
 
 class Design:
@@ -93,7 +94,7 @@ def rebase(stream):
     cut = 0                                         # Sprünge vor dem ersten Stich = Startpunkt
     x = y = 0
     for art, sx, sy, after in steps:
-        if art != "sprung":
+        if art not in ("sprung", "schnitt"):
             break
         x, y, cut = sx, sy, after
     x, y = x - left, y - top
@@ -179,6 +180,62 @@ def card_design(card):
     codes = [int.from_bytes(card[codes_at + 3 * i + 1:codes_at + 3 * i + 3], "little")
              for i in range(n)]
     return Design(width, height, card[block + 10:end], card[colors:colors + n], rgb, codes, thumbs)
+
+
+def magic_at(card):
+    """Stelle von »brother_sewing« (0xC0 oder 0x100, je nach Programm), -1 ohne Kennung."""
+    word = MAGIC[1]
+    return next((a for a in (MAGIC[0], 0x100) if card[a:a + len(word)] == word), -1)
+
+
+def card_designs(card):
+    """Alle Muster einer Karte, die mit PE-DESIGN, PED-Basic oder StichWizard beschrieben wurde
+    (auch mehrere). Fertig gekaufte Musterkarten sind anders aufgebaut."""
+    try:
+        check_template(card)
+        return [card_design(card)]
+    except (ImageError, IndexError, struct.error):
+        pass
+    error = ImageError("Der Aufbau dieser Karte ist nicht bekannt, die Muster darauf lassen sich "
+                       "nicht anzeigen.")
+    if magic_at(card) < 0:
+        raise error
+    from pyembroidery.EmbThreadPec import get_thread_set
+    palette = get_thread_set()
+    out = []
+    try:
+        n, marks = card[ptr(card, 0x157)], ptr(card, 0xA1)
+        counts = [c + 1 for c in card[ptr(card, 0x1045):][:n]]
+        table, at = ptr(card, 0x1000), marks - sum(counts)      # Farblisten liegen vor der Endmarke
+        if not 1 <= n <= 200 or len(counts) != n or card[marks:marks + 9] != END_MARK:
+            raise error
+        for i, count in enumerate(counts):
+            block = ptr(card, table + 3 * i) + 3
+            if card[block:block + 2] != b"\x00\xf0":
+                raise error
+            width, height = struct.unpack_from("<HH", card, block + 2)
+            steps = list(walk(card, block + 10))
+            if 1 + sum(1 for s in steps if s[0] == "farbe") != count:
+                raise error
+            indexes = card[at:at + count]
+            at += count
+            threads = [palette[k % len(palette)] or palette[20] for k in indexes]
+            out.append(Design(width, height, card[block + 10:steps[-1][3]], indexes,
+                              [t.color & 0xFFFFFF for t in threads], [0] * count, []))
+    except (IndexError, struct.error):
+        raise error from None
+    return out
+
+
+def blocks(design):
+    """Muster als [(rgb, [(art, x, y)])] je Farbe, in 0,1 mm um die Mitte."""
+    out = [(design.rgb[0], [])]
+    for art, x, y, _ in walk(design.stitches):
+        if art == "farbe":
+            out.append((design.rgb[len(out)], []))
+        elif art != "ende":
+            out[-1][1].append((art, x - design.width / 2, y - design.height / 2))
+    return out
 
 
 # -------------------------------------------------------------- Karte erzeugen

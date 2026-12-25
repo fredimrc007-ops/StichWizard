@@ -232,6 +232,18 @@ def card_folder():
     return d
 
 
+def _new_backup():
+    """Freier Dateiname für eine Sicherung, nach Datum und Uhrzeit."""
+    import time
+    t = time.time()
+    while True:
+        path = os.path.join(card_folder(),
+                            time.strftime("karte-%Y%m%d-%H%M%S.bin", time.localtime(t)))
+        if not os.path.exists(path):
+            return path
+        t += 1
+
+
 def _template(old):
     """Vorlage für das Kartenabbild: die eingelegte Karte oder die neueste brauchbare Sicherung."""
     d = card_folder()
@@ -274,15 +286,79 @@ def card_design(doc, optimize=False):
 def send_to_box(doc, optimize=False, progress=None, usb=None):
     """GANZE KARTE in der Brother-Kartenbox löschen und mit diesem Design beschreiben. Der alte
     Inhalt wird vorher gesichert. Liefert den Pfad der Sicherung."""
-    import time
     design = card_design(doc, optimize)
-    backup = os.path.join(card_folder(), time.strftime("karte-%Y%m%d-%H%M%S.bin"))
+    backup = _new_backup()
 
     def image(old):
         blank = old.count(0xFF) == len(old)
         return brotherimage.build(_template(old), design, size=None if blank else len(old))
     brothercard.write_card(image, backup, brotherimage.MAGIC[0], progress, usb)
     return backup
+
+
+def read_box(progress=None, usb=None):
+    """Karte in der Kartenbox auslesen (nur lesend) und sichern. Liefert (daten, pfad der
+    Sicherung); gibt es dieselbe Sicherung schon, wird keine zweite angelegt."""
+    usb = usb or brothercard.connect()
+    try:
+        # zweimal gelesen, der Balken soll dabei nur einmal durchlaufen
+        done = [0, 0]
+
+        def step(n):
+            if n < done[1]:
+                done[0] = 0.5
+            done[1] = n
+            progress("Karte wird ausgelesen …", min(1, done[0] + n / brothercard.MAX_SIZE / 2))
+        data = brothercard.read_twice(brothercard.CardBox(usb), progress and step)
+    finally:
+        usb.close()
+    if data.count(0xFF) == len(data):
+        return data, None
+    for path in card_backups():
+        with open(path, "rb") as f:
+            if f.read() == data:
+                return data, path
+    path = _new_backup()
+    brothercard.save_new(path, data)
+    return data, path
+
+
+def restore_box(data, progress=None, usb=None):
+    """GANZE KARTE löschen und eine Sicherung zurückschreiben. Der jetzige Inhalt wird vorher
+    gesichert. Liefert den Pfad dieser Sicherung."""
+    at = brotherimage.magic_at(data)
+    if at < 0:
+        raise brotherimage.ImageError("Das ist keine Sicherung einer Brother-Stickkarte.")
+    backup = _new_backup()
+    brothercard.write_card(lambda old: data, backup, at, progress, usb)
+    return backup
+
+
+def card_backups():
+    """Gesicherte Karten, neueste zuerst."""
+    d = card_folder()
+    files = [os.path.join(d, n) for n in os.listdir(d) if n.endswith(".bin")]
+    return sorted(files, key=os.path.basename, reverse=True)
+
+
+def card_document(design, name):
+    """Muster von der Karte als Dokument mit einem Stickobjekt."""
+    from .engine import JUMP, STITCH, TRIM
+    from .model import Document, EmbObject
+    obj = EmbObject("stitches", name)
+    obj.blocks = []
+    for rgb, steps in brotherimage.blocks(design):
+        pts = []
+        for art, x, y in steps:
+            if art == "schnitt" and pts:
+                pts.append([pts[-1][0], pts[-1][1], TRIM])
+            pts.append([x / 10, y / 10, STITCH if art == "stich" else JUMP])
+        if any(p[2] == STITCH for p in pts):
+            pts[0][2] = JUMP
+            obj.blocks.append({"color": f"#{rgb:06X}", "stitches": pts})
+    doc = Document()
+    doc.objects = [obj]
+    return doc
 
 
 # ------------------------------------------------------------------ Fenster
