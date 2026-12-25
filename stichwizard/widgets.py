@@ -763,6 +763,12 @@ class PropertiesPanel(QScrollArea):
 
         # Stickdatei-Farben
         self.c_blocks = Card("Farben der Stickdatei")
+        self.s_restitch = QCheckBox("Stiche beim Skalieren neu verteilen")
+        self.s_restitch.setToolTip(
+            "Wie in Profi-Programmen: Wird die Stickdatei größer oder kleiner gemacht, bleiben "
+            "Dichte und Stichlänge gleich – Satin und Füllungen bekommen passend mehr bzw. weniger "
+            "Reihen, lange Stiche werden geteilt. Aus = Stiche nur strecken (wie die Datei ist).")
+        self.c_blocks.form.addRow(self.s_restitch)
         self.blocks_box = QVBoxLayout()
         self.c_blocks.form.addRow(self.blocks_box)
         self.v.addWidget(self.c_blocks)
@@ -840,7 +846,7 @@ class PropertiesPanel(QScrollArea):
                   self.f_grev,
                   self.t_pflip, self.f_splitrand, self.b_corners, self.x_ulcontour,
                   self.x_tieforce, self.f_tsym, self.x_ulauto, self.x_autosp, self.x_puff,
-                  self.b_alt, self.b_mtriple, self.f_knock, self.t_autosatin):
+                  self.b_alt, self.b_mtriple, self.f_knock, self.t_autosatin, self.s_restitch):
             w.toggled.connect(self._edited)
         for b in self.f_gextra:
             b.colorChanged.connect(self._edited_now)
@@ -1124,6 +1130,7 @@ class PropertiesPanel(QScrollArea):
         self.b_corners.setChecked(bool(b.get("corners", False)))
         self._show_fine(obj)
         if kind == "stitches":
+            self.s_restitch.setChecked(bool(getattr(obj, "restitch", True)))
             self._fill_blocks()
         self._loading = False
 
@@ -1405,6 +1412,8 @@ class PropertiesPanel(QScrollArea):
         if changed("rot"):
             o.rot = self.rot.value() % 360
         o.trim_after = self.trim_after.currentData() or "auto"
+        if o.kind == "stitches":
+            o.restitch = self.s_restitch.isChecked()
         if o.kind in ("shape", "line") and self.smooth.value() != o.smooth:
             o.smooth = self.smooth.value()
         if o.kind == "text":

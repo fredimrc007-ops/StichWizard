@@ -91,6 +91,7 @@ def _block(doc, rec):
     o = doc.find(rec["obj"])
     if o is None or o.kind != "stitches":
         raise ValueError("Dieser Sprung liegt in einer berechneten Form – erst in Stiche umwandeln")
+    o.bake_scale()        # Stichnummern beziehen sich auf die neu verteilten Stiche
     return o, o.blocks[rec["block"]]["stitches"]
 
 
@@ -167,6 +168,7 @@ def find_stitch(doc, x, y, tol):
 def split_stitch(doc, hit, trim=False):
     """Einen Stich in einen Sprung umwandeln (optional mit Fadenschnitt davor)."""
     o = doc.find(hit["obj"])
+    o.bake_scale()        # Stichnummern beziehen sich auf die neu verteilten Stiche
     sts = o.blocks[hit["block"]]["stitches"]
     k = hit["index"]
     q, p = sts[k], sts[k - 1]
