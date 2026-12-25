@@ -372,6 +372,10 @@ Esc beendet das Werkzeug.</li>
 <li><b>Stich-Editor</b> (Optimieren › Stiche oder Doppelklick auf eine Stickdatei): einzelne
 Stiche wählen, verschieben, löschen und einfügen, Farbwechsel setzen, kurze Stiche entfernen,
 lange teilen. Rechte Maustaste verschiebt die Ansicht, das Mausrad zoomt.</li>
+<li><b>Stickdateien skalieren</b>: Wird eine fertige Stickdatei (PES, DST …) größer oder kleiner
+gemacht, verteilt StichWizard die Stiche neu – Satin und Füllungen bekommen passend mehr bzw.
+weniger Reihen, Dichte und Stichlänge bleiben gleich. Abschalten lässt sich das rechts unter
+<i>Farben der Stickdatei</i> (»Stiche beim Skalieren neu verteilen«).</li>
 </ul>
 <h3>Malen &amp; Druck-Applikation</h3>
 <ul>
